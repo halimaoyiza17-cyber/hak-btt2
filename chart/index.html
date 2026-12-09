@@ -59,9 +59,12 @@
   .wl-item .wl-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .wl-item .wl-bt-check{flex-shrink:0;color:var(--up);font-weight:700;font-size:11px;display:none;padding:0 2px;}
   .wl-item.bt-done .wl-bt-check{display:inline-block;}
-  .bt-lock-bar{padding:6px 10px;font-size:11px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 8%,transparent);display:flex;flex-direction:column;gap:2px;}
+  .bt-lock-bar{padding:6px 10px;font-size:11px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 8%,transparent);display:flex;flex-direction:column;gap:3px;}
+  .bt-lock-bar.bt-complete{background:color-mix(in srgb,var(--up) 13%,transparent);}
   .bt-lock-bar strong{font-size:11px;color:var(--text);display:flex;align-items:center;justify-content:space-between;}
   .bt-lock-bar span{font-size:10px;color:var(--text-dim);}
+  .bt-next-week-btn{margin-top:3px;padding:6px 8px;border:0;border-radius:5px;background:var(--accent);color:#fff;font-size:11px;font-weight:600;cursor:pointer;min-height:30px;width:100%;}
+  .bt-next-week-btn:hover{filter:brightness(1.08);}
   #btnExitReplay.bt-locked{opacity:.48;}
   .wl-empty{padding:8px 12px;font-size:11px;color:var(--text-dim);font-style:italic;}
   #wlContextMenu{position:fixed;z-index:100;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;box-shadow:var(--shadow);padding:4px 0;min-width:180px;display:none;font-size:13px;}
@@ -951,14 +954,30 @@ const BtWeekLock = {
       if (bar) {
         if (lock && Number.isFinite(lock.weekAnchor)) {
           const p = this.progress(ns);
+          const allDone = p.total > 0 && p.remainingPairs.length === 0;
+          bar.classList.toggle("bt-complete", allDone);
           bar.innerHTML =
             `<strong><span>Week of ${this.weekShortLabel(lock.weekAnchor)}</span><span>${p.doneCount}/${p.total} ✓</span></strong>` +
-            `<span>${p.remainingPairs.length ? `Finish all pairs to unlock next week (next: ${p.remainingPairs[0]})` : "All pairs complete ✓"}</span>`;
+            `<span>${allDone ? "All pairs fully ticked ✓ — set Start date or click below when ready" : `Finish all pairs to unlock next week (next: ${p.remainingPairs[0]})`}</span>` +
+            (allDone ? `<button type="button" class="bt-next-week-btn" data-bt-next="${ns}">Start Next Week →</button>` : "");
+          const nextBtn = bar.querySelector(".bt-next-week-btn");
+          if (nextBtn) {
+            nextBtn.onclick = (e) => {
+              e.stopPropagation();
+              this.manualUnlockNextWeek(ns);
+            };
+          }
         } else {
+          bar.classList.remove("bt-complete");
           bar.innerHTML =
             `<strong><span>Week Lock Ready</span><span>Real-life mode</span></strong>` +
             `<span>Open any pair or pick a Start date to begin</span>`;
         }
+      }
+      const dateKey = ns === "btForex" ? "btForexDate" : "btOtherDate";
+      const dateInp = document.querySelector(`.bt-date-input[data-bt-group="${ns}"]`);
+      if (dateInp && FavStore.data[dateKey] && dateInp.value !== FavStore.data[dateKey]) {
+        dateInp.value = FavStore.data[dateKey];
       }
       document.querySelectorAll(`.wl-item`).forEach(el => {
         if (replayNamespace(el.dataset.section) !== ns) return;
@@ -1009,28 +1028,60 @@ const BtWeekLock = {
     lock.completed = {};
     lock.na = {};
     lock.hasMoreAfterEnd = {};
+    const nextDateStr = this.weekDateStr(lock.weekAnchor);
+    const dateKey = ns === "btForex" ? "btForexDate" : "btOtherDate";
+    FavStore.data[dateKey] = nextDateStr;
+    FavStore.save();
     if (!app.replayBySection[ns]) app.replayBySection[ns] = {};
     for (const sym of pairs) {
       const nb = this.pairBounds(sym, lock.weekAnchor);
-      const entry = app.replayBySection[ns][sym];
-      if (!entry || !entry.active || !Number.isFinite(entry.clockTime) || entry.clockTime < nb.start) {
-        app.replayBySection[ns][sym] = {
-          active: true,
-          clockTime: nb.start,
-          speedMs: entry?.speedMs || app.replay.speedMs || 400,
-          visibleBars: entry?.visibleBars || app.replay.visibleBars || 100,
-        };
-      }
+      app.replayBySection[ns][sym] = {
+        active: true,
+        clockTime: nb.start,
+        speedMs: app.replayBySection[ns][sym]?.speedMs || app.replay.speedMs || 400,
+        visibleBars: app.replayBySection[ns][sym]?.visibleBars || app.replay.visibleBars || 100,
+      };
     }
     const newCtx = this.activeContext();
-    if (newCtx && app.replay.clockTime < newCtx.bounds.start) {
+    if (newCtx && newCtx.ns === ns) {
       app.replay.clockTime = newCtx.bounds.start;
     }
     this.save();
     Session.save();
     this.updateUI();
-    this.notify(`All ${p.total} pairs complete! Unlocked Week of ${this.weekShortLabel(lock.weekAnchor)} ✓`);
+    this.notify(`Unlocked Week of ${this.weekShortLabel(lock.weekAnchor)} in ${this.labelOf(ns)} ✓`);
     return true;
+  },
+
+  manualUnlockNextWeek(ns) {
+    const lock = this.ensureLock(ns);
+    if (!lock) return false;
+    const p = this.progress(ns);
+    if (p.remainingPairs.length > 0) {
+      this.notify(`Finish all pairs first (${p.doneCount}/${p.total} ✓)`);
+      return false;
+    }
+    const pairs = this.pairsFor(ns);
+    const anyMore = pairs.some(sym => lock.hasMoreAfterEnd?.[sym]) ||
+      (this.nsOf() === ns && this.hasLoadedDataAfter(this.pairBounds(app.symbol, lock.weekAnchor).end));
+    if (!anyMore) {
+      this.notify(`All ${p.total} pairs in ${this.labelOf(ns)} completed through the latest downloaded week! Update Data when next week closes.`);
+      return false;
+    }
+    const nextLabel = this.weekShortLabel(lock.weekAnchor + 7 * 86400);
+    const ok = window.confirm(
+      `All ${p.total} pairs are ticked for Week of ${p.label} (${p.doneCount}/${p.total} ✓).\n\nMove ${this.labelOf(ns)} to next week (${nextLabel})?`
+    );
+    if (!ok) return false;
+    this.pausePlayback();
+    const unlocked = this.tryUnlockNextWeek(ns);
+    if (unlocked && this.nsOf() === ns && app.replay.active) {
+      syncReplayBarIndexFromClock();
+      syncReplayFineIndexFromClock();
+      renderReplayFrame();
+      persistReplayForSymbol(app.symbol, app.wlSection);
+    }
+    return unlocked;
   },
 
   pausePlayback() {
@@ -1046,15 +1097,23 @@ const BtWeekLock = {
     const ctx = this.syncCurrentPairStatus();
     if (!ctx) return false;
     this.pausePlayback();
-    if (this.tryUnlockNextWeek(ctx.ns)) {
-      if (fromStep) renderReplayFrame();
-      return true;
-    }
+    this.save();
+    Session.save();
     const p = this.progress(ctx.ns);
     if (p.remainingPairs.length > 0) {
       const preview = p.remainingPairs.slice(0, 2).join(", ") + (p.remainingPairs.length > 2 ? ", …" : "");
       this.notify(`${app.symbol} week done ✓ (${p.doneCount}/${p.total}) — finish remaining in ${this.labelOf(ctx.ns)}: ${preview}`);
+    } else {
+      const pairs = this.pairsFor(ctx.ns);
+      const anyMore = pairs.some(sym => ctx.lock.hasMoreAfterEnd?.[sym]) ||
+        this.hasLoadedDataAfter(this.pairBounds(app.symbol, ctx.lock.weekAnchor).end);
+      if (anyMore) {
+        this.notify(`All ${p.total} pairs complete (${p.doneCount}/${p.total} ✓) for Week of ${p.label}! Set Start date or click "Start Next Week →" when ready.`);
+      } else {
+        this.notify(`All ${p.total} pairs in ${this.labelOf(ctx.ns)} completed through the latest downloaded week! Update Data when next week closes.`);
+      }
     }
+    if (fromStep) renderReplayFrame();
     return false;
   },
 
@@ -3605,14 +3664,23 @@ async function applyBtSectionDate(group, dateStr) {
   const unix = Math.floor(new Date(dateStr + "T00:00:00Z").getTime() / 1000);
   if (!Number.isFinite(unix)) return;
 
-  // Guard against accidentally jumping ahead of an unfinished locked week
+  // Guard against accidentally jumping ahead of an unfinished locked week, or wiping a finished week accidentally
   const existingLock = app.btLocks[ns];
   const newAnchor = BtWeekLock.anchorFromDateStr(dateStr, ns);
-  if (existingLock && Number.isFinite(existingLock.weekAnchor) && Number.isFinite(newAnchor) && newAnchor > existingLock.weekAnchor) {
+  if (existingLock && Number.isFinite(existingLock.weekAnchor) && Number.isFinite(newAnchor)) {
     const p = BtWeekLock.progress(ns);
-    if (p.remainingPairs.length > 0) {
+    if (newAnchor > existingLock.weekAnchor && p.remainingPairs.length > 0) {
       const ok = window.confirm(
         `${BtWeekLock.labelOf(ns)} still has ${p.remainingPairs.length} unfinished pair(s) in the Week of ${p.label} (${p.doneCount}/${p.total} ✓).\n\nReset all pairs and start fresh from ${dateStr}?`
+      );
+      if (!ok) {
+        const inp = document.querySelector(`.bt-date-input[data-bt-group="${group}"]`);
+        if (inp) inp.value = FavStore.data[group === "btForex" ? "btForexDate" : "btOtherDate"] || "";
+        return;
+      }
+    } else if (newAnchor === existingLock.weekAnchor && p.total > 0 && p.remainingPairs.length === 0) {
+      const ok = window.confirm(
+        `All ${p.total} pairs in ${BtWeekLock.labelOf(ns)} are already ticked for the Week of ${p.label}.\n\nReset this same week and restart from ${dateStr}?`
       );
       if (!ok) {
         const inp = document.querySelector(`.bt-date-input[data-bt-group="${group}"]`);

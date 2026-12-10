@@ -25,8 +25,9 @@
  function iso(time,tf,forex,zone='UTC') {return new Date(dateStamp(time,tf,forex,zone)*1000).toISOString().slice(0,['1d','1w','1mo','3mo'].includes(tf)?10:16).replace('T',' ');}
  function crosshair(time,tf,forex,zone='UTC'){
    const d=new Date(dateStamp(time,tf,forex,zone)*1000);
+   const wd=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'short'}).format(d);
    const date=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'2-digit'}).format(d);
-   return date+(['1d','1w','1mo','3mo'].includes(tf)?'':'  '+d.toISOString().slice(11,16));
+   return wd+' '+date+(['1d','1w','1mo','3mo'].includes(tf)?'':'  '+d.toISOString().slice(11,16));
  }
  function tick(time,type,tf,forex,zone='UTC'){
    const d=new Date(dateStamp(time,tf,forex,zone)*1000);

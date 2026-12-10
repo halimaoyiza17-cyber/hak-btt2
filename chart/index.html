@@ -3089,7 +3089,7 @@ async function loadCsv(symbol, tfKey, opts) {
   const isRemote = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
   const task = (async () => {
     if (tfKey === "3mo") {
-      const rows = aggregateQuarters(await loadCsv(symbol, "1d", { full: true }), isForexComSymbol(symbol));
+      const rows = aggregateQuarters(await loadCsv(symbol, "1d", { full: true }), hasNyDailySession(symbol));
       if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
       return rows;
     }
@@ -3169,8 +3169,9 @@ async function loadCsv(symbol, tfKey, opts) {
 let chartTimezone = localStorage.getItem("btt2_display_timezone_v2") || "Africa/Lagos";
 try { new Intl.DateTimeFormat('en',{timeZone:chartTimezone}); } catch (_) { chartTimezone='Africa/Lagos'; }
 function isForexComSymbol(symbol=app.symbol) { return FOREX_PAIRS.includes(symbol) || ['XAUUSD','XAGUSD','USOIL'].includes(symbol); }
-function displayBarTime(t) { return BttTime.crosshair(t,app.tf.key,isForexComSymbol(),chartTimezone); }
-function displayBarDate(t) { return BttTime.iso(t,app.tf.key,isForexComSymbol(),chartTimezone).slice(0,10); }
+function hasNyDailySession(symbol=app.symbol) { return isForexComSymbol(symbol) || String(symbol||'').includes('INDEX') || String(symbol||'').startsWith('JUMP'); }
+function displayBarTime(t) { return BttTime.crosshair(t,app.tf.key,hasNyDailySession(),chartTimezone); }
+function displayBarDate(t) { return BttTime.iso(t,app.tf.key,hasNyDailySession(),chartTimezone).slice(0,10); }
 function displayClock(t) { return BttTime.iso(t,'1h',false,chartTimezone); }
 
 function initChart() {
@@ -3181,7 +3182,7 @@ function initChart() {
       borderColor: "#e0e3eb",
       timeVisible: true,
       secondsVisible: false,
-      tickMarkFormatter: (t,type) => BttTime.tick(t,type,app.tf.key,isForexComSymbol(),chartTimezone),
+      tickMarkFormatter: (t,type) => BttTime.tick(t,type,app.tf.key,hasNyDailySession(),chartTimezone),
       rightOffset: 0,
       barSpacing: 6,
       minBarSpacing: 0.5,
@@ -4184,7 +4185,7 @@ function candleEndTime(c, tfKey, data, idx) {
   }
   if (tfKey === "3mo") {
     const forex = isForexComSymbol();
-    const date = new Date(BttTime.dateStamp(c.time, '1d', forex, 'UTC') * 1000);
+    const date = new Date(BttTime.dateStamp(c.time, '1d', hasNyDailySession(), 'UTC') * 1000);
     let next = Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth()/3)*3+3, 1)/1000;
     if (forex) {
       // First trading day of the new quarter; session starts the prior evening.
@@ -4731,7 +4732,7 @@ function applyLiveChartData() {
 function findBarIndexForTime(time) {
   if (!app.fullData.length) return 0;
   const selectedDate = new Date(time * 1000).toISOString().slice(0,10);
-  return BttTime.findDate(app.fullData,selectedDate,app.tf.key,isForexComSymbol(),chartTimezone);
+  return BttTime.findDate(app.fullData,selectedDate,app.tf.key,hasNyDailySession(),chartTimezone);
 }
 
 /** Sync barIndex from clockTime after TF change (fullData is a different array). */
@@ -4998,7 +4999,7 @@ document.getElementById('replayPickerCancel').onclick=()=>ReplayPicker.cancel();
 function setChartTimezone(zone) {
   chartTimezone=zone;
   localStorage.setItem('btt2_display_timezone_v2',chartTimezone);
-  app.chart.applyOptions({localization:{timeFormatter:displayBarTime},timeScale:{tickMarkFormatter:(t,type)=>BttTime.tick(t,type,app.tf.key,isForexComSymbol(),chartTimezone)}});
+  app.chart.applyOptions({localization:{timeFormatter:displayBarTime},timeScale:{tickMarkFormatter:(t,type)=>BttTime.tick(t,type,app.tf.key,hasNyDailySession(),chartTimezone)}});
   if(app.replay.active) renderReplayFrame();
   Renderer.render();
 }

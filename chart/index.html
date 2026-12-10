@@ -318,7 +318,7 @@
 </div>
 <div id="replayChoice"><button type="button" id="replayByDate">Choose a date</button><button type="button" id="replayOnChart">Select on chart</button></div>
 
-<script src="btt-time.js?v=20261023-quarter"></script>
+<script src="btt-time.js?v=20261210-weekdays"></script>
 <script src="position-tools.js?v=20261023"></script>
 <script src="list-order.js?v=20261024"></script>
 <script src="confirmed-ranges.js?v=original-20261018"></script>
@@ -3177,6 +3177,7 @@ function displayClock(t) { return BttTime.iso(t,'1h',false,chartTimezone); }
 function initChart() {
   app.chart = LightweightCharts.createChart(document.getElementById("chartContainer"), {
     layout: { background: { type: "solid", color: "#ffffff" }, textColor: "#131722" },
+    localization: { locale: "en-GB", timeFormatter: displayBarTime },
     grid: { vertLines: { color: "#eef0f3" }, horzLines: { color: "#eef0f3" } },
     timeScale: {
       borderColor: "#e0e3eb",

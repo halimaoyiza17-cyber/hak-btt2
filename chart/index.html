@@ -194,7 +194,8 @@
   }
 .obs-row{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;padding:8px 10px;border-bottom:1px solid var(--border);gap:3px}.obs-row.active{background:var(--active-bg,#e8efff)}.obs-row button{background:transparent;color:inherit;border:0;cursor:pointer;min-height:28px}.obs-name{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.obs-row small{grid-column:1/-1;color:var(--text-dim);font-size:10px}.obs-actions{grid-column:1/-1}.obs-actions input{width:100%;box-sizing:border-box}.obs-undo{position:fixed;bottom:65px;left:50%;transform:translateX(-50%);padding:12px;background:var(--panel-2);border:1px solid var(--border);z-index:1000;box-shadow:var(--shadow)}
  .cursor-picker{position:relative;display:flex;width:36px;flex-shrink:0}.cursor-picker .draw-btn{width:24px}#cursorArrow{width:12px;border:0;background:transparent;color:var(--text);cursor:pointer}#cursorMenu{position:fixed;left:44px;top:0;z-index:1200;background:var(--panel);border:1px solid var(--border);padding:5px;min-width:100px;box-shadow:var(--shadow)}#cursorMenu button{display:block;background:none;border:0;color:var(--text);padding:9px;width:100%;text-align:left;cursor:pointer}#chartArea.dot-cursor:not(.tool-active),#chartArea.dot-cursor:not(.tool-active) canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Ccircle cx='4' cy='4' r='2' fill='%233b82f6' stroke='white' stroke-width='1'/%3E%3C/svg%3E") 4 4,crosshair!important}
-#chartArea:not(.dot-cursor),#chartArea:not(.dot-cursor) canvas,#chartArea.tool-active,#chartArea.tool-active canvas{cursor:crosshair!important}
+#chartArea:not(.dot-cursor):not(.tool-active),#chartArea:not(.dot-cursor):not(.tool-active) canvas{cursor:crosshair!important}
+#chartArea.tool-active,#chartArea.tool-active canvas{cursor:none!important}
 .wl-name,.obs-name{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}.list-dragging{opacity:.65;outline:2px solid var(--accent);cursor:grabbing;background:var(--hover)}.obs-row{grid-template-columns:22px minmax(0,1fr) 28px 28px}.obs-star{opacity:.4}.obs-star.blue{color:#2962ff;opacity:1}.obs-star.red{color:#ef5350;opacity:1}.obs-star.black{color:var(--text);opacity:1}
 
 /* Compact phone workspace; desktop layout stays unchanged. */
@@ -5325,7 +5326,7 @@ function firstAvailableChart(files) {
   return null;
 }
 </script>
-<script src="btt2-drawings.js?v=4"></script>
+<script src="btt2-drawings.js?v=5"></script>
 <script src="btt2-positions.js?v=4"></script>
 <script src="btt2-workspace.js?v=4"></script>
 <script src="btt2-phone.js?v=4"></script>
@@ -5448,13 +5449,7 @@ async function checkDesktopChartUpdate(forceCheck = false) {
     const data = await res.json();
     if (!data || !data.ok) return false;
     if (data.has_update) {
-      const busy = !!(Interaction?.drag || Interaction?.draft || app?.replay?.playing);
-      if (forceCheck || (!busy && performance.now() < 15000)) {
-        try { showHint?.("Applying new HAK BTT 2 update…"); } catch (_) {}
-        setTimeout(applyAppUpdateReload, 350);
-      } else {
-        showUpdateReadyBanner();
-      }
+      showUpdateReadyBanner();
       return true;
     }
     if (data.checking && !forceCheck) {
@@ -5480,6 +5475,9 @@ if ("serviceWorker" in navigator) {
     }).catch(() => {});
     setTimeout(() => checkDesktopChartUpdate(false), 1800);
     setTimeout(() => checkDesktopChartUpdate(false), 5500);
+    if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+      setInterval(() => checkDesktopChartUpdate(true), 60000);
+    }
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -5491,6 +5489,9 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     setTimeout(() => checkDesktopChartUpdate(false), 1800);
     setTimeout(() => checkDesktopChartUpdate(false), 5500);
+    if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+      setInterval(() => checkDesktopChartUpdate(true), 60000);
+    }
   });
 }
 </script>

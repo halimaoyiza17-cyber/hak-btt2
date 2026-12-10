@@ -578,9 +578,6 @@
       ctx.moveTo(pos.x,r.top);ctx.lineTo(pos.x,r.bottom);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.beginPath();ctx.arc(pos.x,pos.y,7,0,Math.PI*2);
-      ctx.fillStyle=dark?'rgba(15,18,24,0.35)':'rgba(255,255,255,0.45)';ctx.fill();
-      ctx.lineWidth=1.5;ctx.strokeStyle=lineCol;ctx.stroke();
       ctx.beginPath();ctx.arc(pos.x,pos.y,2.5,0,Math.PI*2);
       ctx.fillStyle='#2962ff';ctx.fill();
       ctx.restore();
@@ -669,7 +666,7 @@
       }else if(!this.drag&&!this.draft){
         touchLoupe.hide();
         const r=plotRect(),hit=HitTest.at(p.x,p.y);
-        document.getElementById('chartArea').style.cursor=p.x>r.right?'ns-resize':p.y>r.bottom?'ew-resize':this.tool!=='cursor'?'crosshair':hit?.shape.locked?'default':hit?.kind==='handle'?'crosshair':hit?'move':'';
+        document.getElementById('chartArea').style.cursor=p.x>r.right?'ns-resize':p.y>r.bottom?'ew-resize':this.tool!=='cursor'?'none':hit?.shape.locked?'default':hit?.kind==='handle'?'crosshair':hit?'move':'';
       }
     }finally{currentPointer=null;}
   };

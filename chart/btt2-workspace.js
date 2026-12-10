@@ -23,7 +23,7 @@
   document.title='BTT 2 · Chart workspace';$('bttBrand').innerHTML='<span class="btt-mark">BTT</span><span>Workspace <span style="color:var(--accent)">2</span><div class="btt-brand-sub">YOUR MARKET. YOUR VIEW.</div></span>';
   const label=document.createElement('button');label.id='symbolLabel';label.type='button';label.title='Search local symbols';label.setAttribute('aria-label','Search symbols');label.textContent=$('symbolLabel').textContent;$('symbolLabel').replaceWith(label);label.onclick=symbolSearch;
   const spacer=document.createElement('div');spacer.id='workspaceSpacer';$('btnChartType').after(button('btnUndo','Undo drawing edit','undo','top-action'),button('btnRedo','Redo drawing edit','redo','top-action'));$('btnUndo').onclick=()=>D.undo();$('btnRedo').onclick=()=>D.redo();
-  $('btnRefreshData').before(spacer);const save=document.createElement('span');save.id='btt2Save';save.textContent='Saved locally';spacer.after(save);const exportButton=button('btnExportWorkspace','Workspace backup and settings','export','top-action');$('btnTheme').after(exportButton);exportButton.onclick=()=>anchored([{label:'Export workspace backup',icon:'export',run:exportWorkspace},{label:'Import workspace backup…',icon:'import',run:importWorkspace},'-',{label:'Chart settings',icon:'settings',run:chartSettings},{label:'Keyboard shortcuts',icon:'help',run:help}],exportButton);
+  $('btnRefreshData').before(spacer);const save=document.createElement('span');save.id='btt2Save';save.textContent='Saved locally';spacer.after(save);const exportButton=button('btnExportWorkspace','Workspace backup and settings','export','top-action');$('btnTheme').after(exportButton);exportButton.onclick=()=>anchored([{label:'Offline data & mode…',icon:'import',run:openOfflineModal},{label:'Export workspace backup',icon:'export',run:exportWorkspace},{label:'Import workspace backup…',icon:'import',run:importWorkspace},'-',{label:'Chart settings',icon:'settings',run:chartSettings},{label:'Keyboard shortcuts',icon:'help',run:help}],exportButton);
   $('btnChartType').onclick=()=>anchored([{label:'Candles',icon:'candles',active:app.chartType==='candles',run:()=>applyChartType('candles')},{label:'Line',icon:'line',active:app.chartType==='line',run:()=>applyChartType('line')}],$('btnChartType'),'Chart type');
   $('btnHaksAnalysis').title='Show or hide confirmed untouched ranges';$('btnHaksAnalysis').setAttribute('aria-label','Toggle HAKS confirmed ranges');
   const dock=document.createElement('aside');dock.id='rightDock';dock.setAttribute('aria-label','Chart side panel');dock.innerHTML='<div id="dockResize" role="separator" aria-label="Resize side panel" tabindex="0"></div><div id="dockTabs"><button data-dock="watchlist">Watchlist</button><button data-dock="objects">Object tree</button><button id="dockClose" aria-label="Close side panel">×</button></div><div id="watchCaption" class="watch-caption"><strong>Your markets</strong><span>LOCAL HISTORY</span></div>';$('body').append(dock);dock.append($('watchlist'),$('objectTree'));const details=document.createElement('div');details.id='symbolDetails';dock.append(details);
@@ -244,6 +244,59 @@
  }
  function chartSettings(){const before={theme:Theme.current,timezone:chartTimezone};let dialog;const prefs=JSON.parse(localStorage.getItem('btt2_chart_appearance')||'{}');const originalPrefs=clone(prefs);function apply(){Theme.apply(prefs.theme||Theme.current);app.chart?.applyOptions({grid:{vertLines:{visible:prefs.grid!==false},horzLines:{visible:prefs.grid!==false}},rightPriceScale:{mode:prefs.scale==='log'?1:0}});if(prefs.zone)setChartTimezone(prefs.zone);localStorage.setItem('btt2_chart_appearance',JSON.stringify(prefs));Renderer.render();sync();}
   dialog=createDialog('Chart settings',['Appearance','Chart','Workspace'],(box,tab)=>{if(tab==='Appearance')box.innerHTML=field('Theme','theme',prefs.theme||Theme.current,'select',{values:[['dark','Dark'],['light','Light']]})+field('Show grid','grid',prefs.grid!==false,'check')+'<small>Price scale: drag vertically to stretch or compress prices. Double-click the scale to restore automatic fitting.</small>';else if(tab==='Chart')box.innerHTML=field('Price scale','scale',prefs.scale||'normal','select',{values:[['normal','Regular'],['log','Logarithmic']]})+field('Display timezone','zone',chartTimezone,'select',{values:[['Africa/Lagos','UTC+1 Lagos'],['UTC','UTC'],['America/New_York','New York'],['Europe/London','London']]})+'<small>Changing display timezone changes labels only. Local CSV timestamps and drawing anchors stay attached to their candles.</small>';else box.innerHTML='<p>Your chart data stays on this PC. Export a workspace backup to keep a portable copy of drawings, templates, observations and settings.</p><button class="template-chip" id="settingsExport">Export backup</button><button class="template-chip" id="settingsImport">Import backup…</button>';box.querySelectorAll('[data-path]').forEach(input=>input.onchange=()=>{prefs[input.dataset.path]=input.type==='checkbox'?input.checked:input.value;apply();});if($('settingsExport'))$('settingsExport').onclick=exportWorkspace;if($('settingsImport'))$('settingsImport').onclick=importWorkspace;},{cancel:()=>closeProperties(false),buttons:[{spacer:true},{label:'Cancel',run:()=>closeProperties(false)},{label:'OK',primary:true,run:()=>{apply();closeProperties(true);}}]});properties={...dialog,drawing:false,cancel:()=>{Object.keys(prefs).forEach(k=>delete prefs[k]);Object.assign(prefs,originalPrefs);prefs.theme=before.theme;prefs.zone=before.timezone;apply();}};}
+ function openOfflineModal(){
+  const O=typeof OfflineData!=='undefined'?OfflineData:null;if(!O){toast('Offline storage unavailable');return;}
+  let ctrl=null;
+  const dialog=createDialog('Offline Data & Mode',['Offline'],(box)=>{
+   const renderBody=()=>{
+    const st=O.state(),readyCount=Number(st.count)||0,totalCount=Number(st.total)||0;
+    const isRemote=location.hostname!=='127.0.0.1'&&location.hostname!=='localhost';
+    const when=st.downloadedAt?new Date(st.downloadedAt).toLocaleString():'Never';
+    box.innerHTML=`<div class="dialog-summary" id="offlineStatusBox">`
+     +`<strong>Status:</strong> ${readyCount>0?`Offline Ready ✓ (${readyCount}/${totalCount||readyCount} files saved)`:'Not downloaded yet'}<br>`
+     +`<strong>Last saved:</strong> ${esc(when)}<br>`
+     +`<strong>Mode:</strong> ${O.isOfflineActive()?'Using local phone storage (works with zero network)':'Online / auto-sync'}</div>`
+     +(isRemote?`<label class="check" style="margin-top:12px"><input type="checkbox" id="offlineModeToggle" ${O.isOfflineActive()?'checked':''}> Activate Local Offline Mode (use saved phone data when no network)</label>`
+     :`<small>Your PC desktop app already keeps all data files locally in your BTT2 folder.</small>`)
+     +`<div id="offlineProgWrap" style="margin:12px 0;display:none"><div id="offlineProgText" style="font-size:11px;margin-bottom:5px">Preparing…</div><div style="height:8px;border-radius:4px;background:var(--border);overflow:hidden"><div id="offlineProgBar" style="height:100%;width:0%;background:var(--accent);transition:width .15s"></div></div></div>`
+     +`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">`
+     +`<button type="button" class="template-chip" id="btnStartOfflineDl">⬇ ${readyCount>0?'Update / Re-download All Data':'Download Full Data for Offline'}</button>`
+     +(readyCount>0?`<button type="button" class="template-chip" id="btnClearOffline">Clear Offline Cache</button>`:'')
+     +`</div><small>Downloads full history for all pairs & timeframes into phone storage so you can analyze, replay, and backtest anywhere without internet.</small>`;
+    const tog=$('offlineModeToggle');
+    if(tog)tog.onchange=()=>{
+     if(tog.checked&&!(Number(O.state().count)>0)){tog.checked=false;toast('Download full data first');return;}
+     O.setOfflineMode(tog.checked);renderBody();
+     toast(tog.checked?'Local Offline Mode activated ✓':'Online mode restored');
+    };
+    const dlBtn=$('btnStartOfflineDl');
+    if(dlBtn)dlBtn.onclick=async()=>{
+     if(ctrl){ctrl.abort();return;}
+     ctrl=new AbortController();dlBtn.textContent='Cancel download';
+     const wrap=$('offlineProgWrap'),txt=$('offlineProgText'),bar=$('offlineProgBar');
+     wrap.style.display='block';
+     try{
+      const res=await O.downloadAll((done,total,failed)=>{
+       const pct=total?Math.round(done/total*100):0;
+       bar.style.width=pct+'%';
+       txt.textContent=`Downloading ${done} / ${total} files (${pct}%)${failed?' · '+failed+' failed':''}…`;
+      },ctrl.signal);
+      ctrl=null;renderBody();
+      toast(`Offline Ready ✓ (${res.count}/${res.total} files saved)`);
+     }catch(err){
+      ctrl=null;
+      const aborted=err?.name==='AbortError'||String(err?.message||'').includes('cancelled');
+      toast(aborted?'Download cancelled':(err?.message||'Download failed'));
+      renderBody();
+     }
+    };
+    const clrBtn=$('btnClearOffline');
+    if(clrBtn)clrBtn.onclick=async()=>{await O.clearCache();renderBody();toast('Offline cache cleared');};
+   };
+   renderBody();
+  },{cancel:()=>{ctrl?.abort();closeProperties(false);},buttons:[{spacer:true},{label:'Close',primary:true,run:()=>{ctrl?.abort();closeProperties(true);}}]});
+  properties={...dialog,drawing:false};
+ }
  function exportWorkspace(){const storage={};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith('btt2'))storage[key]=localStorage.getItem(key);}const blob=new Blob([JSON.stringify({format:'BTT2-workspace',version:1,created:new Date().toISOString(),storage},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='BTT-2-workspace-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Workspace backup exported');}
  function importWorkspace(){const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{try{const file=input.files[0];if(!file||file.size>15*1024*1024)throw Error('Choose a workspace JSON smaller than 15 MB.');const p=JSON.parse(await file.text());if(p.format!=='BTT2-workspace'||p.version!==1||!p.storage||typeof p.storage!=='object')throw Error('This is not a BTT 2 workspace backup.');const entries=Object.entries(p.storage);if(entries.some(([k,v])=>!k.startsWith('btt2')||typeof v!=='string'))throw Error('Invalid storage values in backup.');const backup={};for(const[k]of entries)backup[k]=localStorage.getItem(k);try{for(const[k,v]of entries)localStorage.setItem(k,v);}catch(e){for(const[k,v]of Object.entries(backup))v==null?localStorage.removeItem(k):localStorage.setItem(k,v);throw e;}toast('Backup imported. Reloading workspace…');setTimeout(()=>location.reload(),500);}catch(e){toast(e.message);}};input.click();}
  function help(){let dialog;dialog=createDialog('Make the chart yours',['Shortcuts'],box=>{box.innerHTML='<div class="dialog-summary">Esc · Cancel drawing or close a menu<br>Ctrl Z · Undo drawing change<br>Ctrl Shift Z / Ctrl Y · Redo<br>Delete · Remove selected drawing<br>Ctrl D · Duplicate selected drawing<br>Alt T · Trendline<br>Alt H · Horizontal line<br>Alt J · Horizontal ray<br>Alt V · Vertical line<br>Alt R · Reset chart view<br>Shift while drawing · Constrain trendline angle<br>Right-click · Contextual drawing or chart actions<br>Double-click drawing · Detailed properties<br>Drag price scale · Stretch or compress prices<br>Double-click price scale · Auto fit</div><small>Cross and Dot cursor modes are available from the top of the drawing rail. Right-click Magnet to choose weak or strong snapping. The chart uses your local CSV history.</small>';},{cancel:()=>closeProperties(false),buttons:[{spacer:true},{label:'Done',primary:true,run:()=>closeProperties(true)}]});properties={...dialog,drawing:false};}
@@ -259,5 +312,5 @@
  // The original boot cannot dismiss the branded loading sequence too early.
  const splashObserver=new MutationObserver(()=>{if(!splashCanClose&&$('splash').classList.contains('done'))$('splash').classList.remove('done');});splashObserver.observe($('splash'),{attributes:true,attributeFilter:['class']});
  setTimeout(()=>{if(!ready){splashCanClose=true;$('splash').classList.add('done');toast('Chart startup is taking longer than expected. Check that local CSV files are available, then refresh.');}},12000);
- setInterval(()=>{if(ready&&!document.hidden)sync();},1000);window.BTT2UI={icon,toast,setDock,resetView,openProperties,chartSettings,haksSettings,exportWorkspace,importWorkspace};
+ setInterval(()=>{if(ready&&!document.hidden)sync();},1000);window.BTT2UI={icon,toast,setDock,resetView,openProperties,chartSettings,haksSettings,openOfflineModal,exportWorkspace,importWorkspace};
 })();

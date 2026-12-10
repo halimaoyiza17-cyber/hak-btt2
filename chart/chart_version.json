@@ -1,30 +1,30 @@
 {
-  "build_id": "03e8279785008d83ff253ae8dbff02e6e0900949fdac6a9af833754381cf52d0",
-  "published_at": 1796819640,
+  "build_id": "41e02953cf1b438eef8d0b2921488e1685a8ae6cd74c6a955e1ef3fb4e3e0e0b",
+  "published_at": 1796935988,
   "files": {
     "btt-time.js": {
       "sha256": "170b7857cea8853d312b2ec4e19e3b4e6477f8f974a284cca727dec291deb421",
       "size": 3303
     },
     "btt2-drawings.js": {
-      "sha256": "e996e63bd86328c8d765a5930680edc0e6c79ed3c86aa93265864abf5676edab",
-      "size": 37416
+      "sha256": "c3275abc8c587697bb516ba851c7a4b11453ac269dab15ac061c64a1bd3b8677",
+      "size": 44537
     },
     "btt2-phone.js": {
-      "sha256": "74c69185325fae832fc8dc103baf54f03253e129aa417b6e814c23d21cafbc39",
-      "size": 6796
+      "sha256": "55ef1d7d4925e959efa8a4aedfef5c6d39499c82667261c6c262846b88fc3e10",
+      "size": 7057
     },
     "btt2-positions.js": {
       "sha256": "32192a771aff0e0de372c8d28f1a374e6749d962ffdc81e77f0d5083eeab83bf",
       "size": 14144
     },
     "btt2-workspace.css": {
-      "sha256": "cd1b06b6bdf051162cb67710fe8110ed55f51152dd9a2f2285fa554b565f5c67",
-      "size": 32840
+      "sha256": "cba080440fbac27b1c136bd490d647555f2bfa38780546dd0bc2eb7d4b6f43e4",
+      "size": 32867
     },
     "btt2-workspace.js": {
-      "sha256": "c34276f3f8d5927d1a5c8c2f55dac8efc17e72ee7199b2460c67f5e7b41f1552",
-      "size": 64209
+      "sha256": "4228add5e37e202655eca0337a4f4fb6bd840e94fb1ef2df02045ce2f52e6701",
+      "size": 68101
     },
     "confirmed-ranges.js": {
       "sha256": "8b6bb033aaa72de9c856af5ffb77d4ffaa211c3c0b4dc5dab1db91046d2c7af4",
@@ -47,8 +47,8 @@
       "size": 397682
     },
     "index.html": {
-      "sha256": "79b808bbdda222a72460479c2d2dcb500707ad354446e679ff44a6b2a8b6ae27",
-      "size": 255460
+      "sha256": "6cd8cd8d56f99389dfc2c747210332bcc973c348978524acdc362c2d99b1ea23",
+      "size": 260840
     },
     "list-order.js": {
       "sha256": "2509d52d31f1bf25b02e2919c28557bd6ae55e9110c4169f62c97c5fbfd404b6",
@@ -67,8 +67,8 @@
       "size": 2256
     },
     "sw.js": {
-      "sha256": "5fa5686ac1cf4f42e2536b18d95b2340416015dea06075c2132d186382fb9265",
-      "size": 2583
+      "sha256": "b9e9a6448813ce7539ae1e86c669c9a18b51a4b2594e9916c31503c1c1dc665f",
+      "size": 2831
     },
     "vendor/LICENSE-lightweight-charts.txt": {
       "sha256": "70c9d5382506dd184465425c08a99ad9bd6d9ac1313c252968ba0b585e5ef823",

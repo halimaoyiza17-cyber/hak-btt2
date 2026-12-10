@@ -1,5 +1,5 @@
-const APP_CACHE = "hak-btt2-app-v11";
-const DATA_CACHE = "hak-btt2-data-v11";
+const APP_CACHE = "hak-btt2-app-v12";
+const DATA_CACHE = "hak-btt2-data-v12";
 
 const APP_SHELL = [
   "./index.html",
@@ -64,7 +64,13 @@ self.addEventListener("fetch", (event) => {
             return fresh;
           }
         } catch (_) {}
-        const cached = await cache.match(cacheKey) || await cache.match(event.request);
+        const tailFallback = url.pathname.includes("/data/tail/")
+          ? url.origin + url.pathname.replace("/data/tail/", "/data/")
+          : null;
+        const cached =
+          (await cache.match(cacheKey)) ||
+          (await cache.match(event.request)) ||
+          (tailFallback ? await cache.match(tailFallback) : null);
         if (cached) return cached;
         throw new Error("Offline and not cached");
       })

@@ -519,10 +519,10 @@
       }
       lctx.restore();
     },
-    update(x,y,pointerId){
-      const {tx,ty,price}=this.targetFor(x,y);
+    update(x,y,pointerId,optTx,optTy,optPrice){
+      const resolved=(Number.isFinite(optTx)&&Number.isFinite(optTy))?{tx:optTx,ty:optTy,price:optPrice}:this.targetFor(x,y);
       this.active=true;this.pointerId=pointerId??null;
-      this.fingerX=x;this.fingerY=y;this.targetX=tx;this.targetY=ty;this.price=price;
+      this.fingerX=x;this.fingerY=y;this.targetX=resolved.tx;this.targetY=resolved.ty;this.price=resolved.price;
       this.paint();
     },
     refresh(){if(this.active)this.paint();},
@@ -531,8 +531,73 @@
       if(this.el){this.el.hidden=true;this.el.style.display='none';}
     }
   };
+  const toolCrosshair={
+    active:false,time:null,price:null,touchState:null,
+    syncNative(){
+      if(Number.isFinite(this.time)&&Number.isFinite(this.price)&&app.chart?.setCrosshairPosition){
+        try{app.chart.setCrosshairPosition(this.price,Coords.snapTime(this.time),activePriceSeries());}catch(_){}
+      }
+    },
+    initAtCenter(){
+      const r=plotRect();if(r.width<20||r.height<20)return;
+      const cx=Math.max(4,r.right*0.5),cy=Math.max(4,r.bottom*0.5);
+      const pt=Coords.screenToPoint(cx,cy);
+      if(pt&&Number.isFinite(pt.time)&&Number.isFinite(pt.price)){
+        this.active=true;this.time=pt.time;this.price=pt.price;this.touchState=null;
+        this.syncNative();
+      }
+    },
+    setPoint(x,y){
+      const r=plotRect();
+      const cx=Math.max(2,Math.min(Math.max(2,r.right-2),x));
+      const cy=Math.max(2,Math.min(Math.max(2,r.bottom-2),y));
+      const pt=Coords.screenToPoint(cx,cy);
+      if(pt&&Number.isFinite(pt.time)&&Number.isFinite(pt.price)){
+        this.active=true;this.time=pt.time;this.price=pt.price;
+        this.syncNative();
+        return{x:Coords.timeToX(pt.time)??cx,y:Coords.priceToY(pt.price)??cy,pt};
+      }
+      return{x:cx,y:cy,pt};
+    },
+    screenPos(){
+      if(!this.active||!Number.isFinite(this.time)||!Number.isFinite(this.price))return null;
+      const x=Coords.timeToX(this.time),y=Coords.priceToY(this.price);
+      if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+      return{x,y,pt:{time:this.time,price:this.price}};
+    },
+    draw(){
+      if(!this.active||Interaction.tool==='cursor'||Interaction.drag||ReplayPicker.active)return;
+      const pos=this.screenPos();if(!pos)return;
+      const r=plotRect(),dark=typeof Theme!=='undefined'&&Theme.current==='dark';
+      const lineCol=dark?'rgba(147,181,255,0.78)':'rgba(41,98,255,0.78)';
+      ctx.save();
+      ctx.beginPath();ctx.rect(r.left,r.top,r.width,r.height);ctx.clip();
+      ctx.strokeStyle=lineCol;ctx.lineWidth=1;ctx.setLineDash([5,4]);
+      ctx.beginPath();
+      ctx.moveTo(r.left,pos.y);ctx.lineTo(r.right,pos.y);
+      ctx.moveTo(pos.x,r.top);ctx.lineTo(pos.x,r.bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();ctx.arc(pos.x,pos.y,7,0,Math.PI*2);
+      ctx.fillStyle=dark?'rgba(15,18,24,0.35)':'rgba(255,255,255,0.45)';ctx.fill();
+      ctx.lineWidth=1.5;ctx.strokeStyle=lineCol;ctx.stroke();
+      ctx.beginPath();ctx.arc(pos.x,pos.y,2.5,0,Math.PI*2);
+      ctx.fillStyle='#2962ff';ctx.fill();
+      ctx.restore();
+      if(typeof Renderer.priceTag==='function')Renderer.priceTag(pos.y,pos.pt.price,'#2962ff',0.92);
+      if(typeof Renderer.timeTag==='function')Renderer.timeTag(pos.x,pos.pt.time,'#2962ff',0.92);
+    },
+    hide(){
+      this.active=false;this.time=null;this.price=null;this.touchState=null;
+    }
+  };
+  const baseRendererRender=Renderer.render;
+  Renderer.render=function(){
+    baseRendererRender.apply(this,arguments);
+    toolCrosshair.draw();
+  };
   const loupeCancel=cancel;
-  cancel=function(){touchLoupe.hide();return loupeCancel();};
+  cancel=function(){touchLoupe.hide();toolCrosshair.hide();return loupeCancel();};
 
   Interaction.pointerDown=function(e){
     if(e.pointerType!=='touch'&&e.button!==undefined&&e.button!==0)return;
@@ -541,6 +606,17 @@
     const p=this._pos(e);if(!inside(p.x,p.y))return;
     currentPointer=e;
     try{
+      if(e.pointerType==='touch'&&this.tool!=='cursor'&&!this.drag&&!ReplayPicker.active){
+        if(!toolCrosshair.active)toolCrosshair.initAtCenter();
+        const cur=toolCrosshair.screenPos()||{x:p.x,y:p.y,pt:Coords.screenToPoint(p.x,p.y)};
+        toolCrosshair.touchState={pointerId:e.pointerId,downX:p.x,downY:p.y,baseX:cur.x,baseY:cur.y,moved:false};
+        this._pan(false);
+        try{e.currentTarget.setPointerCapture(e.pointerId);}catch(_){}
+        Renderer.render();
+        touchLoupe.update(p.x,p.y,e.pointerId,cur.x,cur.y,cur.pt?.price??toolCrosshair.price);
+        e.preventDefault();e.stopPropagation();
+        return;
+      }
       const canHit=this.tool==='cursor'||this.mode==='selected'||this.mode==='idle';
       if(canHit&&HitTest.at(p.x,p.y))begin('Move drawing');
       const tree=document.getElementById('objectTree'),keepTree=tree?.closest?.('#rightDock')&&tree.classList.contains('visible');
@@ -562,12 +638,32 @@
     currentPointer=e;
     try{
       const p=this._pos(e);
+      if(e.pointerType==='touch'&&toolCrosshair.touchState&&e.pointerId===toolCrosshair.touchState.pointerId){
+        const ts=toolCrosshair.touchState,dx=p.x-ts.downX,dy=p.y-ts.downY;
+        if(!ts.moved&&Math.hypot(dx,dy)>=5)ts.moved=true;
+        if(ts.moved){
+          const res=toolCrosshair.setPoint(ts.baseX+dx,ts.baseY+dy);
+          if(this.draft&&res.pt){
+            if(this.draft.type==='trend'||this.draft.type==='fib')this.draft.preview={...res.pt};
+            else if(this.draft.type==='rect')this.draft.points[1]={...res.pt};
+          }
+          Renderer.render();
+          touchLoupe.update(p.x,p.y,e.pointerId,res.x,res.y,res.pt?.price);
+        }
+        e.preventDefault();e.stopPropagation();return;
+      }
       if(this.drag&&!this.drag.moved){
         const threshold=e.pointerType==='touch'?5:3;
         if(Math.hypot(p.x-this.drag.startX,p.y-this.drag.startY)<threshold){e.preventDefault();e.stopPropagation();return;}
         this.drag.moved=true;
       }
+      if(e.pointerType!=='touch'&&this.tool!=='cursor'&&!this.drag&&inside(p.x,p.y)){
+        toolCrosshair.setPoint(p.x,p.y);
+      }
       original.move.call(this,e);
+      if(e.pointerType!=='touch'&&this.tool!=='cursor'&&!this.drag&&inside(p.x,p.y)){
+        Renderer.render();
+      }
       if(e.pointerType==='touch'&&((this.drag&&(this.drag.kind==='handle'||this.drag.moved))||this.draft?.dragging)){
         touchLoupe.update(p.x,p.y,e.pointerId);
       }else if(!this.drag&&!this.draft){
@@ -582,6 +678,40 @@
     if(this.drag?.pointerId!==undefined&&e.pointerId!==this.drag.pointerId)return;
     if(this.draft?.dragging&&this.draft.pointerId!==undefined&&e.pointerId!==this.draft.pointerId)return;
     if(touchLoupe.pointerId===null||e.pointerId===touchLoupe.pointerId)touchLoupe.hide();
+    if(e.pointerType==='touch'&&toolCrosshair.touchState&&e.pointerId===toolCrosshair.touchState.pointerId){
+      const ts=toolCrosshair.touchState;toolCrosshair.touchState=null;
+      this._pan(true);touchLoupe.hide();
+      if(ts.moved){
+        Renderer.render();e.preventDefault();e.stopPropagation();return;
+      }
+      const cur=toolCrosshair.screenPos()||{x:ts.baseX,y:ts.baseY,pt:Coords.screenToPoint(ts.baseX,ts.baseY)};
+      currentPointer=e;
+      try{
+        if(this.tool==='rect'||this.tool==='observation'){
+          if(!this.draft){
+            this.draft={type:'rect',points:[{...cur.pt},{...cur.pt}],dragging:false};
+            this.mode='drawing';
+            showHint('Drag crosshair to end corner, then tap to finish');
+            Renderer.render();
+          }else{
+            this.draft.points[1]={...cur.pt};
+            const a=Coords.pointToScreen(this.draft.points[0]),b=Coords.pointToScreen(this.draft.points[1]);
+            if(Math.hypot((a.x??0)-(b.x??0),(a.y??0)-(b.y??0))<3){showHint('Move crosshair to another spot before tapping end corner');return;}
+            if(this.tool==='observation')Observations.create(this.draft.points);
+            else Store.add({type:'rect',points:clone(this.draft.points)});
+            this.draft=null;this.setTool('cursor');
+          }
+        }else{
+          this._place(cur.pt,cur.x,cur.y,e);
+          if(this.draft&&['trend','fib'].includes(this.draft.type)){
+            this.draft.preview={...cur.pt};
+            showHint('Drag crosshair to end spot, then tap to finish');
+            Renderer.render();
+          }
+        }
+      }finally{currentPointer=null;}
+      notify();e.preventDefault();e.stopPropagation();return;
+    }
     if(e.target?.closest?.('#settingsPopup,#objectTree,#replayPickerControls,#templateChip,#styleChip,.btt2-ui'))return;
     if(ReplayPicker.active&&ReplayPicker.touchId===e.pointerId){ReplayPicker.touchId=null;e.preventDefault();e.stopPropagation();return;}
     const drag=this.drag;
@@ -628,7 +758,18 @@
     }
     return original.place.call(this,pt,x,y,e);
   };
-  Interaction.setTool=function(tool){touchLoupe.hide();if(transaction)cancel();original.setTool.call(this,tool);notify();};
+  Interaction.setTool=function(tool){
+    touchLoupe.hide();
+    if(transaction)cancel();
+    original.setTool.call(this,tool);
+    if(tool==='cursor')toolCrosshair.hide();
+    else{
+      toolCrosshair.initAtCenter();
+      if(matchMedia('(pointer:coarse)').matches)showHint('Drag crosshair to start spot, then tap to place');
+    }
+    Renderer.render();
+    notify();
+  };
   function editable(target){return !!target?.closest?.('input,textarea,select,[contenteditable="true"],[role="textbox"]');}
   window.addEventListener('keydown',e=>{
     if(editable(e.target)){
@@ -645,15 +786,16 @@
       if(k==='z'||k==='y'){(k==='y'||e.shiftKey?redo:undo)();e.preventDefault();e.stopImmediatePropagation();}
     }
   },true);
-  document.getElementById('chartArea').addEventListener('pointercancel',()=>{touchLoupe.hide();cancel();},true);
-  window.addEventListener('blur',()=>{touchLoupe.hide();if(Interaction.drag||Interaction.draft)cancel();});
-  window.addEventListener('btt2-chart-change',()=>touchLoupe.hide());
+  document.getElementById('chartArea').addEventListener('pointercancel',()=>{touchLoupe.hide();toolCrosshair.touchState=null;cancel();},true);
+  window.addEventListener('blur',()=>{touchLoupe.hide();toolCrosshair.touchState=null;if(Interaction.drag||Interaction.draft)cancel();});
+  window.addEventListener('btt2-chart-change',()=>{touchLoupe.hide();toolCrosshair.hide();});
   const guide=CursorUI.guide;
   if(typeof guide==='function')CursorUI.guide=function(e){
     const p=Interaction._pos(e);if(!inside(p.x,p.y)){app.chart?.clearCrosshairPosition?.();return;}
     return guide.call(this,e);
   };
 
+  window.BTT2ToolCrosshair={active:()=>toolCrosshair.active,pos:()=>toolCrosshair.screenPos(),setPoint:(x,y)=>toolCrosshair.setPoint(x,y),hide:()=>toolCrosshair.hide()};
   window.BTT2TouchLoupe={refresh:()=>touchLoupe.refresh(),hide:()=>touchLoupe.hide(),pickCorner:(fx,fy,tx,ty,r,size,prev)=>touchLoupe.pickCorner(fx,fy,tx,ty,r,size,prev),active:()=>touchLoupe.active};
   window.BTT2Drawing={begin,commit,cancel,execute:mutate,mutate,undo,redo,notify,plotRect,visible,
     setTool:tool=>Interaction.setTool(tool),setMagnet,toggleMagnet,

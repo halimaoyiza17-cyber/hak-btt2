@@ -257,6 +257,7 @@
      +`<strong>Last saved:</strong> ${esc(when)}<br>`
      +`<strong>Mode:</strong> ${O.isOfflineActive()?'Using local phone storage (works with zero network)':'Online / auto-sync'}</div>`
      +(isRemote?`<label class="check" style="margin-top:12px"><input type="checkbox" id="offlineModeToggle" ${O.isOfflineActive()?'checked':''}> Activate Local Offline Mode (use saved phone data when no network)</label>`
+     +`<label class="check" style="margin-top:6px"><input type="checkbox" id="offlineAutoSyncToggle" ${O.autoSyncEnabled()?'checked':''}> Auto-update new candles when online</label>`
      :`<small>Your PC desktop app already keeps all data files locally in your BTT2 folder.</small>`)
      +`<div id="offlineProgWrap" style="margin:12px 0;display:none"><div id="offlineProgText" style="font-size:11px;margin-bottom:5px">Preparing…</div><div style="height:8px;border-radius:4px;background:var(--border);overflow:hidden"><div id="offlineProgBar" style="height:100%;width:0%;background:var(--accent);transition:width .15s"></div></div></div>`
      +`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">`
@@ -268,6 +269,11 @@
      if(tog.checked&&!(Number(O.state().count)>0)){tog.checked=false;toast('Download full data first');return;}
      O.setOfflineMode(tog.checked);renderBody();
      toast(tog.checked?'Local Offline Mode activated ✓':'Online mode restored');
+    };
+    const autoTog=$('offlineAutoSyncToggle');
+    if(autoTog)autoTog.onchange=()=>{
+     O.setAutoSync(autoTog.checked);renderBody();
+     toast(autoTog.checked?'Auto-update when online enabled ✓':'Auto-update paused');
     };
     const dlBtn=$('btnStartOfflineDl');
     if(dlBtn)dlBtn.onclick=async()=>{

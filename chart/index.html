@@ -2906,6 +2906,15 @@ const OfflineData = {
     const s = this.state();
     return !!s.activeOfflineMode && Number(s.count) > 0;
   },
+  autoSyncEnabled() {
+    const s = this.state();
+    return s.autoSync !== false;
+  },
+  setAutoSync(on) {
+    const s = this.save({ autoSync: !!on });
+    try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
+    return s;
+  },
   setOfflineMode(on) {
     const s = this.save({ activeOfflineMode: !!on });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
@@ -3047,6 +3056,37 @@ const OfflineData = {
     const st = this.save({ downloadedAt: null, stamps: {}, count: 0, total: 0, activeOfflineMode: false });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: st })); } catch (_) {}
     return st;
+  },
+  async autoSyncInBackground() {
+    const isRemote = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
+    if (!isRemote || navigator.onLine === false) return false;
+    const st = this.state();
+    if (!(Number(st.count) > 0) || !this.autoSyncEnabled()) return false;
+    const now = Date.now();
+    if (this._syncing || (this._lastAutoSync && now - this._lastAutoSync < 45000)) return false;
+    this._syncing = true;
+    this._lastAutoSync = now;
+    try {
+      const verRes = await fetch(this._abs("../data/version.json") + "?t=" + now, { cache: "no-store" });
+      if (!verRes.ok) return false;
+      const verJson = await verRes.json();
+      const remoteFiles = verJson && typeof verJson.files === "object" ? verJson.files : null;
+      if (!remoteFiles) return false;
+      const localStamps = st.stamps || {};
+      const hasChanges = Object.keys(remoteFiles).some(name => localStamps[name] !== remoteFiles[name]);
+      if (!hasChanges) return false;
+      const res = await this.downloadAll();
+      const updated = (res?.tailed || 0) + (res?.full || 0);
+      if (updated > 0) {
+        try { window.BTT2UI?.toast?.(`Offline data auto-updated (${updated} files) ✓`); } catch (_) {}
+        try { if (typeof refreshDataInPlace === "function") refreshDataInPlace(); } catch (_) {}
+      }
+      return updated > 0;
+    } catch (_) {
+      return false;
+    } finally {
+      this._syncing = false;
+    }
   },
 };
 
@@ -5397,7 +5437,7 @@ function firstAvailableChart(files) {
 </script>
 <script src="btt2-drawings.js?v=5"></script>
 <script src="btt2-positions.js?v=4"></script>
-<script src="btt2-workspace.js?v=5"></script>
+<script src="btt2-workspace.js?v=6"></script>
 <script src="btt2-phone.js?v=4"></script>
 <script>
 (async function boot() {
@@ -5544,14 +5584,19 @@ if ("serviceWorker" in navigator) {
     }).catch(() => {});
     setTimeout(() => checkDesktopChartUpdate(false), 1800);
     setTimeout(() => checkDesktopChartUpdate(false), 5500);
+    setTimeout(() => OfflineData?.autoSyncInBackground?.(), 3500);
     if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
       setInterval(() => checkDesktopChartUpdate(true), 60000);
     }
+  });
+  window.addEventListener("online", () => {
+    setTimeout(() => OfflineData?.autoSyncInBackground?.(), 1500);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       _swReg?.update?.().catch(() => {});
       checkDesktopChartUpdate(false);
+      OfflineData?.autoSyncInBackground?.();
     }
   });
 } else {

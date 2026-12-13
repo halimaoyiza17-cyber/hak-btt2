@@ -1,6 +1,6 @@
 {
-  "build_id": "4c7a7b466d796924336b72a5fa898b8e74633fc41b73cc7b9c231a85be4a1cb3",
-  "published_at": 1797193046,
+  "build_id": "15c3c6cfceaa1830b84a5cc5a34522f603daeb3ce66d3a0abd8fa8670d3a3849",
+  "published_at": 1797194247,
   "files": {
     "btt-time.js": {
       "sha256": "6280d4e1a4c3012de94b493abb9190a36884f0b4b069fae930f72d750aced62e",
@@ -47,8 +47,8 @@
       "size": 397682
     },
     "index.html": {
-      "sha256": "4aa22c8579a31e351fc3aada332d6ce72728285c640d2d22744b0c04373c58e9",
-      "size": 260808
+      "sha256": "6303b3962dbb2dfff5e8cd49a370e598c2e2c052703635ed22301cc1271d9308",
+      "size": 261795
     },
     "list-order.js": {
       "sha256": "2065099fa07ec5d88a5172774f761702192d6226e13397f26595fb06b8fac468",
@@ -67,7 +67,7 @@
       "size": 2219
     },
     "sw.js": {
-      "sha256": "cf86f13626bb84f5d683c140aca99ef06dfffdceb6c1bc42a0ba0c238691fa55",
+      "sha256": "3328a09c20231df94816de90fdd110a4d59cd1e2451b35fa1b91712bb22614c9",
       "size": 2831
     },
     "vendor/LICENSE-lightweight-charts.txt": {

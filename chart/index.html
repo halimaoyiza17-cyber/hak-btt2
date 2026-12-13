@@ -368,6 +368,7 @@ const TIMEFRAMES = [
   {key:"15m", label:"15m", secs:900},
   {key:"30m", label:"30m", secs:1800},
   {key:"1h",  label:"1h",  secs:3600},
+  {key:"2h",  label:"2h",  secs:7200},
   {key:"4h",  label:"4h",  secs:14400},
   {key:"1d",  label:"D",   secs:86400},
   {key:"1w",  label:"W",   secs:604800},
@@ -376,7 +377,7 @@ const TIMEFRAMES = [
 ];
 const FINEST = TIMEFRAMES[0];
 /** Finest → coarsest order for multi-TF progressive formation */
-const TF_ORDER = ["15m", "30m", "1h", "4h", "1d", "1w", "1mo", "3mo"];
+const TF_ORDER = ["15m", "30m", "1h", "2h", "4h", "1d", "1w", "1mo", "3mo"];
 const availableFiles = {};
 
 /** Immediate lower TF key, or null if already finest */
@@ -3178,6 +3179,20 @@ async function discoverDataFiles() {
   } catch (e) { LOG("discover failed", e.message); }
 }
 
+// 2-hour candles built from 1h bars, aligned to NY 17:00 session (Forex/Deriv) or 00:00 UTC (Crypto).
+function aggregate2h(rows, nySession) {
+  const out = [];
+  for (const b of rows) {
+    const u = BttTime.utc(b.time);
+    const bucket = nySession
+      ? Math.floor((BttTime.wall(u, 'America/New_York') - 17 * 3600) / 7200)
+      : Math.floor(u / 7200);
+    let bar = out[out.length - 1];
+    if (!bar || bar.bucket !== bucket) out.push({...b, bucket});
+    else { bar.high = Math.max(bar.high, b.high); bar.low = Math.min(bar.low, b.low); bar.close = b.close; }
+  }
+  return out.map(({bucket, ...bar}) => bar);
+}
 // Calendar-quarter candles, using the feed's trading date (not 90-day blocks).
 function aggregateQuarters(rows, forex) {
   const out = [];
@@ -3198,6 +3213,14 @@ async function loadCsv(symbol, tfKey, opts) {
   const generation = app.dataGeneration || 0;
   const isRemote = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
   const task = (async () => {
+    if (tfKey === "2h") {
+      const rows = aggregate2h(await loadCsv(symbol, "1h", opts), hasNyDailySession(symbol));
+      if (generation === (app.dataGeneration || 0)) {
+        app.cache[key] = rows;
+        if (opts?.full || app.cacheFull?.[symbol + "_1h"]) app.cacheFull[key] = true;
+      }
+      return rows;
+    }
     if (tfKey === "3mo") {
       const rows = aggregateQuarters(await loadCsv(symbol, "1d", { full: true }), hasNyDailySession(symbol));
       if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }

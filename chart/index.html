@@ -2922,16 +2922,46 @@ const OfflineData = {
       return (await cache.match(abs)) || (await caches.match(abs)) || (await caches.match(relUrl));
     } catch (_) { return null; }
   },
+  _mergeTailCsv(existingText, tailText) {
+    if (!existingText || !tailText) return null;
+    const existLines = existingText.trim().split(/\r?\n/).filter(Boolean);
+    const tailLines = tailText.trim().split(/\r?\n/).filter(Boolean);
+    if (existLines.length < 2 || tailLines.length < 2) return null;
+    if (existLines[0].trim() !== tailLines[0].trim()) return null;
+    const tsOf = row => { const n = Number(row.split(",", 1)[0]); return Number.isFinite(n) ? n : NaN; };
+    const existLastTs = tsOf(existLines[existLines.length - 1]);
+    const tailFirstTs = tsOf(tailLines[1]);
+    if (!Number.isFinite(existLastTs) || !Number.isFinite(tailFirstTs) || tailFirstTs > existLastTs) return null;
+    const kept = [];
+    for (let i = 1; i < existLines.length; i++) {
+      const ts = tsOf(existLines[i]);
+      if (Number.isFinite(ts) && ts < tailFirstTs) kept.push(existLines[i]);
+    }
+    return [tailLines[0], ...kept, ...tailLines.slice(1)].join("\n") + "\n";
+  },
   async downloadAll(onProgress, signal) {
     if (!("caches" in window)) throw new Error("Offline browser storage is unavailable here.");
     const dataCache = await caches.open(this.DATA_CACHE);
     const appCache = await caches.open(this.APP_CACHE);
     const idxUrl = this._abs("../data/index.json");
-    const idxRes = await fetch(idxUrl + "?t=" + Date.now(), { cache: "no-store", signal });
+    const verUrl = this._abs("../data/version.json");
+    const [idxRes, verRes] = await Promise.all([
+      fetch(idxUrl + "?t=" + Date.now(), { cache: "no-store", signal }),
+      fetch(verUrl + "?t=" + Date.now(), { cache: "no-store", signal }).catch(() => null),
+    ]);
     if (!idxRes.ok) throw new Error("Cannot reach cloud data list (" + idxRes.status + ")");
     const list = await idxRes.clone().json();
     if (!Array.isArray(list) || !list.length) throw new Error("Data list is empty");
     await dataCache.put(idxUrl, idxRes);
+
+    let remoteStamps = {};
+    if (verRes && verRes.ok) {
+      try {
+        const verJson = await verRes.clone().json();
+        if (verJson && typeof verJson.files === "object") remoteStamps = verJson.files;
+        await dataCache.put(verUrl, verRes);
+      } catch (_) {}
+    }
 
     // Ensure app shell is also fresh in APP_CACHE
     const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css","./btt-time.js","./btt2-drawings.js","./btt2-phone.js","./btt2-positions.js","./btt2-workspace.js","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js","./position-tools.js","./vendor/lightweight-charts.standalone.production.js"];
@@ -2942,40 +2972,79 @@ const OfflineData = {
       } catch (_) {}
     }));
 
-    let done = 0, failed = 0, nextIdx = 0;
+    const stamps = { ...(this.state().stamps || {}) };
+    let done = 0, failed = 0, skipped = 0, tailed = 0, full = 0, nextIdx = 0;
     const total = list.length;
-    onProgress?.(0, total, 0);
+    onProgress?.(0, total, 0, { skipped: 0, tailed: 0, full: 0 });
+
+    const persistProgress = () => {
+      const savedCount = list.reduce((n, f) => n + (stamps[f] ? 1 : 0), 0);
+      this.save({ stamps, count: Math.max(savedCount, done - failed), total });
+    };
+
     const worker = async () => {
       while (nextIdx < total) {
         if (signal?.aborted) throw new Error("Download cancelled");
         const i = nextIdx++;
         const name = list[i];
         const fileUrl = this._abs("../data/" + name);
+        const tailUrl = this._abs("../data/tail/" + name);
+        const remoteStamp = remoteStamps[name] || "";
         try {
-          const res = await fetch(fileUrl + "?t=" + Date.now(), { cache: "no-store", signal });
-          if (res.ok) await dataCache.put(fileUrl, res);
-          else failed++;
+          const cached = await dataCache.match(fileUrl);
+          if (cached && remoteStamp && stamps[name] === remoteStamp) {
+            skipped++;
+          } else {
+            let updated = false;
+            if (cached) {
+              try {
+                const tRes = await fetch(tailUrl + "?t=" + Date.now(), { cache: "no-store", signal });
+                if (tRes.ok) {
+                  const merged = this._mergeTailCsv(await cached.text(), await tRes.text());
+                  if (merged) {
+                    await dataCache.put(fileUrl, new Response(merged, { headers: { "Content-Type": "text/csv; charset=utf-8" } }));
+                    if (remoteStamp) stamps[name] = remoteStamp;
+                    tailed++;
+                    updated = true;
+                  }
+                }
+              } catch (err) {
+                if (signal?.aborted) throw err;
+              }
+            }
+            if (!updated) {
+              const res = await fetch(fileUrl + "?t=" + Date.now(), { cache: "no-store", signal });
+              if (res.ok) {
+                await dataCache.put(fileUrl, res);
+                stamps[name] = remoteStamp || ("ok_" + Date.now());
+                full++;
+              } else {
+                failed++;
+              }
+            }
+          }
         } catch (err) {
           if (signal?.aborted) throw err;
           failed++;
         }
         done++;
-        onProgress?.(done, total, failed);
+        if (done % 10 === 0 || done === total) persistProgress();
+        onProgress?.(done, total, failed, { skipped, tailed, full });
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
-    const savedCount = total - failed;
+    const savedCount = list.reduce((n, f) => n + (stamps[f] ? 1 : 0), 0) || (total - failed);
     if (savedCount <= 0) throw new Error("No files could be downloaded. Check your internet connection.");
-    const st = this.save({ downloadedAt: Date.now(), count: savedCount, total, activeOfflineMode: true });
+    const st = this.save({ downloadedAt: Date.now(), stamps, count: savedCount, total, activeOfflineMode: true });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: st })); } catch (_) {}
-    return { ...st, failed };
+    return { ...st, failed, skipped, tailed, full };
   },
   async clearCache() {
     if ("caches" in window) {
       const keys = await caches.keys();
       await Promise.all(keys.filter(k => k.includes("data")).map(k => caches.delete(k)));
     }
-    const st = this.save({ downloadedAt: null, count: 0, total: 0, activeOfflineMode: false });
+    const st = this.save({ downloadedAt: null, stamps: {}, count: 0, total: 0, activeOfflineMode: false });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: st })); } catch (_) {}
     return st;
   },
@@ -5328,7 +5397,7 @@ function firstAvailableChart(files) {
 </script>
 <script src="btt2-drawings.js?v=5"></script>
 <script src="btt2-positions.js?v=4"></script>
-<script src="btt2-workspace.js?v=4"></script>
+<script src="btt2-workspace.js?v=5"></script>
 <script src="btt2-phone.js?v=4"></script>
 <script>
 (async function boot() {

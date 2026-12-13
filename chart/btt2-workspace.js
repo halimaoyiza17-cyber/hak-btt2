@@ -260,9 +260,9 @@
      :`<small>Your PC desktop app already keeps all data files locally in your BTT2 folder.</small>`)
      +`<div id="offlineProgWrap" style="margin:12px 0;display:none"><div id="offlineProgText" style="font-size:11px;margin-bottom:5px">Preparing…</div><div style="height:8px;border-radius:4px;background:var(--border);overflow:hidden"><div id="offlineProgBar" style="height:100%;width:0%;background:var(--accent);transition:width .15s"></div></div></div>`
      +`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">`
-     +`<button type="button" class="template-chip" id="btnStartOfflineDl">⬇ ${readyCount>0?'Update / Re-download All Data':'Download Full Data for Offline'}</button>`
+     +`<button type="button" class="template-chip" id="btnStartOfflineDl">⬇ ${readyCount>0?(totalCount&&readyCount<totalCount?'Resume / Update Offline Data':'Update New Candles Only'):'Download Full Data for Offline'}</button>`
      +(readyCount>0?`<button type="button" class="template-chip" id="btnClearOffline">Clear Offline Cache</button>`:'')
-     +`</div><small>Downloads full history for all pairs & timeframes into phone storage so you can analyze, replay, and backtest anywhere without internet.</small>`;
+     +`</div><small>Downloads full history once, then future updates only fetch new candles from where your phone stopped (and resume automatically if interrupted).</small>`;
     const tog=$('offlineModeToggle');
     if(tog)tog.onchange=()=>{
      if(tog.checked&&!(Number(O.state().count)>0)){tog.checked=false;toast('Download full data first');return;}
@@ -276,13 +276,19 @@
      const wrap=$('offlineProgWrap'),txt=$('offlineProgText'),bar=$('offlineProgBar');
      wrap.style.display='block';
      try{
-      const res=await O.downloadAll((done,total,failed)=>{
+      const res=await O.downloadAll((done,total,failed,stats)=>{
        const pct=total?Math.round(done/total*100):0;
        bar.style.width=pct+'%';
-       txt.textContent=`Downloading ${done} / ${total} files (${pct}%)${failed?' · '+failed+' failed':''}…`;
+       const parts=[];
+       if(stats?.skipped)parts.push(stats.skipped+' skipped');
+       if(stats?.tailed)parts.push(stats.tailed+' tail');
+       if(stats?.full)parts.push(stats.full+' full');
+       if(failed)parts.push(failed+' failed');
+       txt.textContent=`Checking ${done} / ${total} (${pct}%)${parts.length?' · '+parts.join(', '):''}…`;
       },ctrl.signal);
       ctrl=null;renderBody();
-      toast(`Offline Ready ✓ (${res.count}/${res.total} files saved)`);
+      if(res.skipped===res.total)toast(`All ${res.total} files are already up to date ✓`);
+      else toast(`Offline Ready ✓ (${res.tailed} tail, ${res.full} full, ${res.skipped} skipped)`);
      }catch(err){
       ctrl=null;
       const aborted=err?.name==='AbortError'||String(err?.message||'').includes('cancelled');

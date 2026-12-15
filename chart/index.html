@@ -2894,7 +2894,7 @@ function parseCsvText(text, sourceName) {
 const OfflineData = {
   KEY: "btt2_offline_data_v1",
   DATA_CACHE: "hak-btt2-data-v12",
-  APP_CACHE: "hak-btt2-app-v12",
+  APP_CACHE: "hak-btt2-app-v18",
   state() {
     try { return JSON.parse(localStorage.getItem(this.KEY) || "{}"); } catch (_) { return {}; }
   },
@@ -2974,7 +2974,7 @@ const OfflineData = {
     }
 
     // Ensure app shell is also fresh in APP_CACHE
-    const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css","./btt-time.js","./btt2-drawings.js","./btt2-phone.js","./btt2-positions.js","./btt2-workspace.js","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js","./position-tools.js","./vendor/lightweight-charts.standalone.production.js"];
+    const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css","./btt-time.js?v=20261210-weekdays","./btt2-drawings.js?v=5","./btt2-phone.js","./btt2-positions.js","./btt2-workspace.js?v=6","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js","./position-tools.js","./vendor/lightweight-charts.standalone.production.js"];
     await Promise.all(shellUrls.map(async u => {
       try {
         const r = await fetch(u, { cache: "no-cache", signal });

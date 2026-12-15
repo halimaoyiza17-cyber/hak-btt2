@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v17";
+const APP_CACHE = "hak-btt2-app-v18";
 const DATA_CACHE = "hak-btt2-data-v12";
 
 const APP_SHELL = [
@@ -8,11 +8,11 @@ const APP_SHELL = [
   "./icon-512.png",
   "./icon-180.png",
   "./btt2-workspace.css",
-  "./btt-time.js",
-  "./btt2-drawings.js",
+  "./btt-time.js?v=20261210-weekdays",
+  "./btt2-drawings.js?v=5",
   "./btt2-phone.js",
   "./btt2-positions.js",
-  "./btt2-workspace.js",
+  "./btt2-workspace.js?v=6",
   "./confirmed-ranges.js",
   "./haks-ui.js",
   "./list-order.js",
@@ -78,18 +78,41 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      caches.open(APP_CACHE).then(async (cache) => {
+        const indexUrl = new URL("./index.html", self.location.href).href;
+        const cached = (await cache.match(indexUrl)) || (await cache.match("./index.html")) || (await cache.match(event.request, { ignoreSearch: true }));
+        const bgUpdate = fetch(indexUrl, { cache: "no-cache" }).then((fresh) => {
+          if (fresh && fresh.ok) cache.put(indexUrl, fresh.clone());
+          return fresh;
+        }).catch(() => null);
+        if (cached) {
+          event.waitUntil(bgUpdate);
+          return cached;
+        }
+        const net = await bgUpdate;
+        if (net && net.ok) return net;
+        throw new Error("Offline and app not cached");
+      })
+    );
+    return;
+  }
+
   if (url.pathname.includes("/chart/")) {
     event.respondWith(
       caches.open(APP_CACHE).then(async (cache) => {
-        try {
-          const fresh = await fetch(event.request.url, { cache: "no-cache" });
-          if (fresh && fresh.ok) {
-            cache.put(event.request, fresh.clone());
-            return fresh;
-          }
-        } catch (_) {}
-        const cached = await cache.match(event.request);
-        if (cached) return cached;
+        const cached = (await cache.match(event.request)) || (await cache.match(event.request, { ignoreSearch: true }));
+        const bgUpdate = fetch(event.request.url, { cache: "no-cache" }).then((fresh) => {
+          if (fresh && fresh.ok) cache.put(event.request, fresh.clone());
+          return fresh;
+        }).catch(() => null);
+        if (cached) {
+          event.waitUntil(bgUpdate);
+          return cached;
+        }
+        const net = await bgUpdate;
+        if (net && net.ok) return net;
         throw new Error("Offline");
       })
     );

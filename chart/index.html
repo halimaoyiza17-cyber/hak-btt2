@@ -2891,6 +2891,17 @@ function parseCsvText(text, sourceName) {
   return deduped;
 }
 
+const IS_CAPACITOR_NATIVE = !!(window.Capacitor && (window.Capacitor.isNativePlatform?.() || window.Capacitor.platform === "android" || window.Capacitor.platform === "ios"));
+const CLOUD_DATA_ROOT = "https://halimaoyiza17-cyber.github.io/hak-btt2/data/";
+function isRemoteChartEnv() {
+  return IS_CAPACITOR_NATIVE || (location.hostname !== "127.0.0.1" && location.hostname !== "localhost");
+}
+function resolveDataUrl(relUrl) {
+  if (IS_CAPACITOR_NATIVE && String(relUrl).startsWith("../data/")) {
+    return CLOUD_DATA_ROOT + String(relUrl).slice("../data/".length);
+  }
+  return relUrl;
+}
 const OfflineData = {
   KEY: "btt2_offline_data_v1",
   DATA_CACHE: "hak-btt2-data-v12",
@@ -2922,7 +2933,7 @@ const OfflineData = {
     return s;
   },
   _abs(relUrl) {
-    try { return new URL(relUrl, location.href).href.split("?")[0]; } catch (_) { return relUrl; }
+    try { return new URL(resolveDataUrl(relUrl), location.href).href.split("?")[0]; } catch (_) { return resolveDataUrl(relUrl); }
   },
   async matchCached(relUrl) {
     if (!("caches" in window)) return null;
@@ -2951,6 +2962,7 @@ const OfflineData = {
   },
   async downloadAll(onProgress, signal) {
     if (!("caches" in window)) throw new Error("Offline browser storage is unavailable here.");
+    try { await navigator.storage?.persist?.(); } catch (_) {}
     const dataCache = await caches.open(this.DATA_CACHE);
     const appCache = await caches.open(this.APP_CACHE);
     const idxUrl = this._abs("../data/index.json");
@@ -3059,7 +3071,7 @@ const OfflineData = {
     return st;
   },
   async autoSyncInBackground() {
-    const isRemote = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
+    const isRemote = isRemoteChartEnv();
     if (!isRemote || navigator.onLine === false) return false;
     const st = this.state();
     if (!(Number(st.count) > 0) || !this.autoSyncEnabled()) return false;
@@ -3106,7 +3118,7 @@ async function discoverDataFiles() {
     }
     if (!html) {
       try {
-        const mRes = await fetch("../data/index.json", { cache: "no-store" });
+        const mRes = await fetch(resolveDataUrl("../data/index.json"), { cache: "no-store" });
         if (mRes.ok) {
           const list = await mRes.json();
           if (Array.isArray(list)) html = list.map(n => `href="${n}"`).join("\n");
@@ -3123,7 +3135,7 @@ async function discoverDataFiles() {
       } catch (_) {}
     }
     if (!html) {
-      const res = await fetch("../data/", { cache: "no-store" });
+      const res = await fetch(resolveDataUrl("../data/"), { cache: "no-store" });
       if (!res.ok) { LOG("discover /data/ status", res.status); return; }
       html = await res.text();
     }
@@ -3211,7 +3223,7 @@ async function loadCsv(symbol, tfKey, opts) {
   if (app.inflight[key]) return app.inflight[key];
   app.cacheFull = app.cacheFull || {};
   const generation = app.dataGeneration || 0;
-  const isRemote = location.hostname !== "127.0.0.1" && location.hostname !== "localhost";
+  const isRemote = isRemoteChartEnv();
   const task = (async () => {
     if (tfKey === "2h") {
       const rows = aggregate2h(await loadCsv(symbol, "1h", opts), hasNyDailySession(symbol));
@@ -3250,7 +3262,7 @@ async function loadCsv(symbol, tfKey, opts) {
           }
         }
         const bust = generation > 0 ? ("?t=" + Date.now()) : "";
-        const fetchUrl = (useTail ? url.replace("../data/", "../data/tail/") : url) + bust;
+        const fetchUrl = resolveDataUrl(useTail ? url.replace("../data/", "../data/tail/") : url) + bust;
         const res = await fetch(fetchUrl, { cache: generation > 0 ? "no-store" : "default", signal: AbortSignal.timeout(60000) });
         if (!res.ok) { LOG("fetch", fetchUrl, res.status); continue; }
         const rows = parseCsvText(await res.text(), url);
@@ -3261,7 +3273,7 @@ async function loadCsv(symbol, tfKey, opts) {
           else {
             // Hydrate full history quietly in the background without blocking the chart
             setTimeout(() => {
-              fetch(url + bust, { cache: generation > 0 ? "no-store" : "default", signal: AbortSignal.timeout(60000) })
+              fetch(resolveDataUrl(url) + bust, { cache: generation > 0 ? "no-store" : "default", signal: AbortSignal.timeout(60000) })
                 .then(r => r.ok ? r.text() : null)
                 .then(txt => {
                   if (!txt || generation !== (app.dataGeneration || 0)) return;

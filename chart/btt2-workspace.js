@@ -250,7 +250,7 @@
   const dialog=createDialog('Offline Data & Mode',['Offline'],(box)=>{
    const renderBody=()=>{
     const st=O.state(),readyCount=Number(st.count)||0,totalCount=Number(st.total)||0;
-    const isRemote=location.hostname!=='127.0.0.1'&&location.hostname!=='localhost';
+    const isRemote=typeof isRemoteChartEnv==='function'?isRemoteChartEnv():(location.hostname!=='127.0.0.1'&&location.hostname!=='localhost');
     const when=st.downloadedAt?new Date(st.downloadedAt).toLocaleString():'Never';
     box.innerHTML=`<div class="dialog-summary" id="offlineStatusBox">`
      +`<strong>Status:</strong> ${readyCount>0?`Offline Ready ✓ (${readyCount}/${totalCount||readyCount} files saved)`:'Not downloaded yet'}<br>`

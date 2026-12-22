@@ -320,7 +320,7 @@
 <div id="replayChoice"><button type="button" id="replayByDate">Choose a date</button><button type="button" id="replayOnChart">Select on chart</button></div>
 
 <script src="btt-time.js?v=20261210-weekdays"></script>
-<script src="position-tools.js?v=20261023"></script>
+<script src="position-tools.js?v=20261222"></script>
 <script src="list-order.js?v=20261024"></script>
 <script src="confirmed-ranges.js?v=original-20261018"></script>
 <script>
@@ -2028,9 +2028,10 @@ const Renderer = {
   },
 
   shapeBounds(s) {
-    if (s.type === "hline") { const y = Coords.priceToY(s.points[0].price); return y == null ? null : { left:8,right:canvas.clientWidth-8,top:y,bottom:y }; }
+    const pr = typeof plotRect === "function" ? plotRect().right : (canvas.clientWidth - 65);
+    if (s.type === "hline") { const y = Coords.priceToY(s.points[0].price); return y == null ? null : { left:8,right:Math.max(24, pr),top:y,bottom:y }; }
     if (s.type === "vline") { const x = Coords.timeToX(s.points[0].time); return x == null ? null : { left:x,right:x,top:8,bottom:canvas.clientHeight-28 }; }
-    if (s.type === "hray") { const p=Coords.pointToScreen(s.points[0]); return p.x==null||p.y==null?null:{left:p.x,right:canvas.clientWidth-8,top:p.y,bottom:p.y}; }
+    if (s.type === "hray") { const p=Coords.pointToScreen(s.points[0]); return p.x==null||p.y==null?null:{left:p.x,right:Math.max(p.x+16, pr),top:p.y,bottom:p.y}; }
     if (["trend","rect","fib"].includes(s.type)) { const a=Coords.pointToScreen(s.points[0]),b=Coords.pointToScreen(s.points[1]); if([a.x,a.y,b.x,b.y].some(v=>v==null))return null; return {left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}; }
     if (s.type === "long" || s.type === "short") { const x0=Coords.positionXAtTime(s.points[0].time),x1=Coords.positionXAtTime(s.endTime),ys=[s.entry,s.tp,s.sl].map(Coords.priceToY.bind(Coords)); if(x0==null||x1==null||ys.some(v=>v==null))return null; return {left:Math.min(x0,x1),right:Math.max(x0,x1),top:Math.min(...ys),bottom:Math.max(...ys)}; }
     return null;
@@ -5471,9 +5472,9 @@ function firstAvailableChart(files) {
 }
 </script>
 <script src="btt2-drawings.js?v=5"></script>
-<script src="btt2-positions.js?v=4"></script>
-<script src="btt2-workspace.js?v=6"></script>
-<script src="btt2-phone.js?v=4"></script>
+<script src="btt2-positions.js?v=5"></script>
+<script src="btt2-workspace.js?v=7"></script>
+<script src="btt2-phone.js?v=5"></script>
 <script>
 (async function boot() {
   Theme.apply(Theme.current, false);

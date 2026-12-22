@@ -3,7 +3,7 @@
  'use strict';
  const $=id=>document.getElementById(id), D=window.BTT2Drawing, P=window.BTT2Positions;
  const names={cursor:'Cursor',trend:'Trendline',hline:'Horizontal line',hray:'Horizontal ray',vline:'Vertical line',rect:'Rectangle',observation:'Observation',fib:'Fibonacci retracement',text:'Text',long:'Long position',short:'Short position'};
- const paths={cursor:'M12 3v18M3 12h18M12 10v4',trend:'M5 19L19 5M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0',hline:'M3 12h18M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',hray:'M5 12h16M3 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',vline:'M12 3v18M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',rect:'M5 5h14v14H5zM3 3h4v4H3zM17 17h4v4h-4z',observation:'M4 4h16v16H4zM8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',fib:'M4 5h16M4 10h12M4 15h16M4 20h12',text:'M5 5h14M12 5v15M8 20h8',long:'M4 4h16v16H4zM4 14h16M8 10l4-4l4 4M12 6v6',short:'M4 4h16v16H4zM4 10h16M8 14l4 4l4-4M12 12v6',trash:'M4 7h16M9 4h6M6 7l1 13h10l1-13M10 10v7M14 10v7',undo:'M9 5L4 10l5 5M5 10h9c7 0 7 10 0 10',redo:'M15 5l5 5l-5 5M19 10h-9c-7 0-7 10 0 10',list:'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',layers:'M12 3L2 8l10 5l10-5zM3 13l9 5l9-5M3 18l9 5l9-5',settings:'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 0M9 3h6l1 3l3 1l2 5l-2 5l-3 1l-1 3H9l-1-3l-3-1l-2-5l2-5l3-1z',lock:'M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0v3',unlock:'M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0',eye:'M2 12s4-7 10-7s10 7 10 7s-4 7-10 7S2 12 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',copy:'M8 8h12v12H8zM4 16H3V3h13v1',more:'M4 12h.1M12 12h.1M20 12h.1',magnet:'M5 4v9a7 7 0 0 0 14 0V4h-5v9a2 2 0 0 1-4 0V4zM5 8h5M14 8h5',keep:'M4 19L16 7l3 3L7 22zM14 5l3-3l5 5l-3 3',candles:'M7 2v4M7 16v6M4 6h6v10H4zM17 2v7M17 18v4M14 9h6v9h-6z',line:'M3 17l5-8l5 4l8-10',chevron:'M7 10l5 5l5-5',home:'M4 11l8-8l8 8M6 10v11h12V10M10 21v-7h4v7',export:'M12 15V3M7 8l5-5l5 5M4 14v7h16v-7',import:'M12 3v12M7 10l5 5l5-5M4 17v4h16v-4',play:'M8 4l12 8L8 20z',step:'M5 4l10 8L5 20zM19 4v16',back:'M19 4L9 12l10 8zM5 4v16',pause:'M7 4v16M17 4v16',fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',search:'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l5 5',help:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9 9a3 3 0 1 1 4 3c-1 1-1 2-1 2M12 17h.01',clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v6l4 2'};
+ const paths={cursor:'M12 3v18M3 12h18M12 10v4',trend:'M5 19L19 5M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0',hline:'M3 12h18M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',hray:'M5 12h16M3 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',vline:'M12 3v18M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',rect:'M5 5h14v14H5zM3 3h4v4H3zM17 17h4v4h-4z',observation:'M4 4h16v16H4zM8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',fib:'M4 5h16M4 10h12M4 15h16M4 20h12',text:'M5 5h14M12 5v15M8 20h8',long:'M4 4h16v16H4zM4 14h16M8 10l4-4l4 4M12 6v6',short:'M4 4h16v16H4zM4 10h16M8 14l4 4l4-4M12 12v6',trash:'M4 7h16M9 4h6M6 7l1 13h10l1-13M10 10v7M14 10v7',undo:'M9 5L4 10l5 5M5 10h9c7 0 7 10 0 10',redo:'M15 5l5 5l-5 5M19 10h-9c-7 0-7 10 0 10',list:'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',layers:'M12 3L2 8l10 5l10-5zM3 13l9 5l9-5M3 18l9 5l9-5',settings:'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 0M9 3h6l1 3l3 1l2 5l-2 5l-3 1l-1 3H9l-1-3l-3-1l-2-5l2-5l3-1z',lock:'M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0v3',unlock:'M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0',eye:'M2 12s4-7 10-7s10 7 10 7s-4 7-10 7S2 12 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',copy:'M8 8h12v12H8zM4 16H3V3h13v1',more:'M4 12h.1M12 12h.1M20 12h.1',magnet:'M5 4v9a7 7 0 0 0 14 0V4h-5v9a2 2 0 0 1-4 0V4zM5 8h5M14 8h5',keep:'M4 19L16 7l3 3L7 22zM14 5l3-3l5 5l-3 3',candles:'M7 2v4M7 16v6M4 6h6v10H4zM17 2v7M17 18v4M14 9h6v9h-6z',line:'M3 17l5-8l5 4l8-10',chevron:'M7 10l5 5l5-5',home:'M4 11l8-8l8 8M6 10v11h12V10M10 21v-7h4v7',export:'M12 15V3M7 8l5-5l5 5M4 14v7h16v-7',import:'M12 3v12M7 10l5 5l5-5M4 17v4h16v-4',play:'M8 4l12 8L8 20z',step:'M5 4l10 8L5 20zM19 4v16',back:'M19 4L9 12l10 8zM5 4v16',pause:'M7 4v16M17 4v16',fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',search:'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l5 5',help:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9 9a3 3 0 1 1 4 3c-1 1-1 2-1 2M12 17h.01',clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v6l4 2',camera:'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7'};
  const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]||paths.more}"/></svg>`;
  const button=(id,label,symbol,cls='')=>{const b=document.createElement('button');b.id=id;b.type='button';b.title=label;b.setAttribute('aria-label',label);b.className=cls;b.innerHTML=icon(symbol);return b;};
  const clone=v=>JSON.parse(JSON.stringify(v));
@@ -23,7 +23,7 @@
   document.title='BTT 2 · Chart workspace';$('bttBrand').innerHTML='<span class="btt-mark">BTT</span><span>Workspace <span style="color:var(--accent)">2</span><div class="btt-brand-sub">YOUR MARKET. YOUR VIEW.</div></span>';
   const label=document.createElement('button');label.id='symbolLabel';label.type='button';label.title='Search local symbols';label.setAttribute('aria-label','Search symbols');label.textContent=$('symbolLabel').textContent;$('symbolLabel').replaceWith(label);label.onclick=symbolSearch;
   const spacer=document.createElement('div');spacer.id='workspaceSpacer';$('btnChartType').after(button('btnUndo','Undo drawing edit','undo','top-action'),button('btnRedo','Redo drawing edit','redo','top-action'));$('btnUndo').onclick=()=>D.undo();$('btnRedo').onclick=()=>D.redo();
-  $('btnRefreshData').before(spacer);const save=document.createElement('span');save.id='btt2Save';save.textContent='Saved locally';spacer.after(save);const exportButton=button('btnExportWorkspace','Workspace backup and settings','export','top-action');$('btnTheme').after(exportButton);exportButton.onclick=()=>anchored([{label:'Offline data & mode…',icon:'import',run:openOfflineModal},{label:'Export workspace backup',icon:'export',run:exportWorkspace},{label:'Import workspace backup…',icon:'import',run:importWorkspace},'-',{label:'Chart settings',icon:'settings',run:chartSettings},{label:'Keyboard shortcuts',icon:'help',run:help}],exportButton);
+  $('btnRefreshData').before(spacer);const save=document.createElement('span');save.id='btt2Save';save.textContent='Saved locally';spacer.after(save);const shotButton=button('btnScreenshot','Screenshot chart (PNG)','camera','top-action');shotButton.onclick=captureChartScreenshot;const exportButton=button('btnExportWorkspace','Workspace backup and settings','export','top-action');$('btnTheme').after(shotButton,exportButton);exportButton.onclick=()=>anchored([{label:'Offline data & mode…',icon:'import',run:openOfflineModal},{label:'Export workspace backup',icon:'export',run:exportWorkspace},{label:'Import workspace backup…',icon:'import',run:importWorkspace},'-',{label:'Chart settings',icon:'settings',run:chartSettings},{label:'Keyboard shortcuts',icon:'help',run:help}],exportButton);
   $('btnChartType').onclick=()=>anchored([{label:'Candles',icon:'candles',active:app.chartType==='candles',run:()=>applyChartType('candles')},{label:'Line',icon:'line',active:app.chartType==='line',run:()=>applyChartType('line')}],$('btnChartType'),'Chart type');
   $('btnHaksAnalysis').title='Show or hide confirmed untouched ranges';$('btnHaksAnalysis').setAttribute('aria-label','Toggle HAKS confirmed ranges');
   const dock=document.createElement('aside');dock.id='rightDock';dock.setAttribute('aria-label','Chart side panel');dock.innerHTML='<div id="dockResize" role="separator" aria-label="Resize side panel" tabindex="0"></div><div id="dockTabs"><button data-dock="watchlist">Watchlist</button><button data-dock="objects">Object tree</button><button id="dockClose" aria-label="Close side panel">×</button></div><div id="watchCaption" class="watch-caption"><strong>Your markets</strong><span>LOCAL HISTORY</span></div>';$('body').append(dock);dock.append($('watchlist'),$('objectTree'));const details=document.createElement('div');details.id='symbolDetails';dock.append(details);
@@ -309,6 +309,68 @@
   },{cancel:()=>{ctrl?.abort();closeProperties(false);},buttons:[{spacer:true},{label:'Close',primary:true,run:()=>{ctrl?.abort();closeProperties(true);}}]});
   properties={...dialog,drawing:false};
  }
+ async function captureChartScreenshot(){
+  const area=$('chartArea'),overlay=$('drawCanvas');
+  if(!area||!app.chart){toast('Chart not ready');return;}
+  const w=area.clientWidth,h=area.clientHeight;
+  if(w<20||h<20)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const out=document.createElement('canvas');
+  out.width=Math.round(w*dpr);out.height=Math.round(h*dpr);
+  const c=out.getContext('2d');
+  const dark=typeof Theme!=='undefined'&&Theme.current==='dark';
+  c.fillStyle=dark?'#0f1218':'#ffffff';
+  c.fillRect(0,0,out.width,out.height);
+  try{
+   if(typeof app.chart.takeScreenshot==='function'){
+    const lcCanvas=app.chart.takeScreenshot(true,false);
+    if(lcCanvas)c.drawImage(lcCanvas,0,0,out.width,out.height);
+   }else{
+    const baseRect=area.getBoundingClientRect();
+    for(const cv of $('chartContainer').querySelectorAll('canvas')){
+     const r=cv.getBoundingClientRect();
+     if(r.width>0&&r.height>0)c.drawImage(cv,(r.left-baseRect.left)*dpr,(r.top-baseRect.top)*dpr,r.width*dpr,r.height*dpr);
+    }
+   }
+  }catch(_){}
+  if(overlay&&overlay.width>0&&overlay.height>0){
+   c.drawImage(overlay,0,0,out.width,out.height);
+  }
+  c.save();c.scale(dpr,dpr);
+  const sym=String(app.symbol||'CHART'),tfLabel=String(app.tf?.label||app.tf?.key||'');
+  const tag=`${sym} · ${tfLabel}`;
+  c.font='600 13px -apple-system,Segoe UI,Arial,sans-serif';
+  const tw=c.measureText(tag).width+18;
+  c.fillStyle=dark?'rgba(15,18,24,0.82)':'rgba(255,255,255,0.88)';
+  c.fillRect(10,10,tw,26);
+  c.strokeStyle=dark?'rgba(255,255,255,0.16)':'rgba(19,23,34,0.16)';
+  c.lineWidth=1;c.strokeRect(10,10,tw,26);
+  c.fillStyle=dark?'#e2e8f0':'#131722';
+  c.textBaseline='middle';c.fillText(tag,19,23);
+  c.restore();
+
+  const safeSym=sym.replace(/[^a-z0-9_-]+/gi,'_');
+  const safeTf=tfLabel.replace(/[^a-z0-9_-]+/gi,'_');
+  const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+  const fileName=`${safeSym}_${safeTf}_${stamp}.png`;
+  const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
+  if(!blob){toast('Could not create screenshot');return;}
+  if(typeof window.showSaveFilePicker==='function'){
+   try{
+    const handle=await window.showSaveFilePicker({suggestedName:fileName,types:[{description:'PNG Image',accept:{'image/png':['.png']}}]});
+    const writable=await handle.createWritable();
+    await writable.write(blob);await writable.close();
+    toast(`Saved ${fileName} ✓`);
+    return;
+   }catch(err){
+    if(err?.name==='AbortError')return;
+   }
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=fileName;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  toast(`Saved ${fileName} ✓`);
+ }
  function exportWorkspace(){const storage={};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith('btt2'))storage[key]=localStorage.getItem(key);}const blob=new Blob([JSON.stringify({format:'BTT2-workspace',version:1,created:new Date().toISOString(),storage},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='BTT-2-workspace-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Workspace backup exported');}
  function importWorkspace(){const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{try{const file=input.files[0];if(!file||file.size>15*1024*1024)throw Error('Choose a workspace JSON smaller than 15 MB.');const p=JSON.parse(await file.text());if(p.format!=='BTT2-workspace'||p.version!==1||!p.storage||typeof p.storage!=='object')throw Error('This is not a BTT 2 workspace backup.');const entries=Object.entries(p.storage);if(entries.some(([k,v])=>!k.startsWith('btt2')||typeof v!=='string'))throw Error('Invalid storage values in backup.');const backup={};for(const[k]of entries)backup[k]=localStorage.getItem(k);try{for(const[k,v]of entries)localStorage.setItem(k,v);}catch(e){for(const[k,v]of Object.entries(backup))v==null?localStorage.removeItem(k):localStorage.setItem(k,v);throw e;}toast('Backup imported. Reloading workspace…');setTimeout(()=>location.reload(),500);}catch(e){toast(e.message);}};input.click();}
  function help(){let dialog;dialog=createDialog('Make the chart yours',['Shortcuts'],box=>{box.innerHTML='<div class="dialog-summary">Esc · Cancel drawing or close a menu<br>Ctrl Z · Undo drawing change<br>Ctrl Shift Z / Ctrl Y · Redo<br>Delete · Remove selected drawing<br>Ctrl D · Duplicate selected drawing<br>Alt T · Trendline<br>Alt H · Horizontal line<br>Alt J · Horizontal ray<br>Alt V · Vertical line<br>Alt R · Reset chart view<br>Shift while drawing · Constrain trendline angle<br>Right-click · Contextual drawing or chart actions<br>Double-click drawing · Detailed properties<br>Drag price scale · Stretch or compress prices<br>Double-click price scale · Auto fit</div><small>Cross and Dot cursor modes are available from the top of the drawing rail. Right-click Magnet to choose weak or strong snapping. The chart uses your local CSV history.</small>';},{cancel:()=>closeProperties(false),buttons:[{spacer:true},{label:'Done',primary:true,run:()=>closeProperties(true)}]});properties={...dialog,drawing:false};}
@@ -324,5 +386,5 @@
  // The original boot cannot dismiss the branded loading sequence too early.
  const splashObserver=new MutationObserver(()=>{if(!splashCanClose&&$('splash').classList.contains('done'))$('splash').classList.remove('done');});splashObserver.observe($('splash'),{attributes:true,attributeFilter:['class']});
  setTimeout(()=>{if(!ready){splashCanClose=true;$('splash').classList.add('done');toast('Chart startup is taking longer than expected. Check that local CSV files are available, then refresh.');}},12000);
- setInterval(()=>{if(ready&&!document.hidden)sync();},1000);window.BTT2UI={icon,toast,setDock,resetView,openProperties,chartSettings,haksSettings,openOfflineModal,exportWorkspace,importWorkspace};
+ setInterval(()=>{if(ready&&!document.hidden)sync();},1000);window.BTT2UI={icon,toast,setDock,resetView,openProperties,chartSettings,haksSettings,openOfflineModal,captureChartScreenshot,exportWorkspace,importWorkspace};
 })();

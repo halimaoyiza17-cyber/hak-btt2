@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v20";
+const APP_CACHE = "hak-btt2-app-v21";
 const DATA_CACHE = "hak-btt2-data-v12";
 
 const APP_SHELL = [

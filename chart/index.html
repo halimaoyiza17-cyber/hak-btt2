@@ -2028,7 +2028,7 @@ const Renderer = {
   },
 
   shapeBounds(s) {
-    const pr = typeof plotRect === "function" ? plotRect().right : (canvas.clientWidth - 65);
+    const pr = window.BTT2Drawing?.plotRect?.()?.right ?? (canvas.clientWidth - 78);
     if (s.type === "hline") { const y = Coords.priceToY(s.points[0].price); return y == null ? null : { left:8,right:Math.max(24, pr),top:y,bottom:y }; }
     if (s.type === "vline") { const x = Coords.timeToX(s.points[0].time); return x == null ? null : { left:x,right:x,top:8,bottom:canvas.clientHeight-28 }; }
     if (s.type === "hray") { const p=Coords.pointToScreen(s.points[0]); return p.x==null||p.y==null?null:{left:p.x,right:Math.max(p.x+16, pr),top:p.y,bottom:p.y}; }
@@ -2040,7 +2040,7 @@ const Renderer = {
   drawShapeText(s) {
     const b = this.shapeBounds(s); if (!b) return;
     const pos = String(s.textPosition || "center-top").split("-");
-    const h = pos[0], v = pos[1] || "top", pad = 6;
+    const h = pos[0], v = pos[1] || "top", pad = (s.type === "hray" || s.type === "hline") ? 10 : 6;
     const fontOp = normOpacity(s.style?.fontOpacity, 1);
     ctx.font = `${s.style?.fontSize || 12}px -apple-system,Segoe UI,Arial,sans-serif`;
     ctx.fillStyle = hexRgba(s.style?.fontColor || s.style?.color || "#2962ff", fontOp);
@@ -5472,7 +5472,7 @@ function firstAvailableChart(files) {
 }
 </script>
 <script src="btt2-drawings.js?v=5"></script>
-<script src="btt2-positions.js?v=5"></script>
+<script src="btt2-positions.js?v=6"></script>
 <script src="btt2-workspace.js?v=7"></script>
 <script src="btt2-phone.js?v=5"></script>
 <script>

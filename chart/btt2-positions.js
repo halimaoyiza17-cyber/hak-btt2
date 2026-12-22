@@ -137,35 +137,27 @@
   ctx.setLineDash([]);ctx.lineWidth=p.lineWidth;
   for(const [y,color] of [[yt,p.targetColor],[ys,p.stopColor]]){
    ctx.fillStyle=rgba(color,p.opacity);ctx.fillRect(left,Math.min(ye,y),width,Math.abs(y-ye));
-   ctx.strokeStyle=rgba(color,p.lineOpacity);ctx.strokeRect(left,Math.min(ye,y),width,Math.abs(y-ye));
+   ctx.strokeStyle=rgba(color,p.lineOpacity*0.45);
+   ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
   }
-  ctx.strokeStyle=rgba(typeof Theme!=='undefined'&&Theme.current==='dark'?'#d1d4dc':'#363a45',p.lineOpacity);
+  const dark=typeof Theme!=='undefined'&&Theme.current==='dark';
+  ctx.strokeStyle=rgba(dark?'#d1d4dc':'#363a45',p.lineOpacity*0.85);
   ctx.beginPath();ctx.moveTo(left,ye);ctx.lineTo(right,ye);ctx.stroke();
   const info=api.statistics(s),o=info.outcome||{},r=info.rr;
   if(o.entryTime!=null&&o.exitTime!=null&&o.exitPrice!=null&&['Open','Target hit','Stop hit','Ambiguous'].includes(o.status)){
    const rawEx0=Coords.positionXAtTime(o.entryTime),rawEx1=Coords.positionXAtTime(o.exitTime),ey1=Coords.priceToY(o.exitPrice);
    if([rawEx0,rawEx1,ey1].every(Number.isFinite)){
     const ex0=Math.max(left,Math.min(right,rawEx0)),ex1=Math.max(left,Math.min(right,rawEx1));
-    const win=(o.pnl??0)>=0,progCol=win?p.targetColor:p.stopColor;
-    const brightAlpha=Math.min(0.55,Math.max(0.28,(p.opacity||0.18)*2.1));
+    const win=(o.pnl??0)>=0,progCol=win?p.targetColor:p.stopColor,zoneY=win?yt:ys;
+    const brightAlpha=Math.min(0.42,Math.max(0.22,(p.opacity||0.18)+0.16));
     const pw=Math.max(2,ex1-ex0);
     ctx.fillStyle=rgba(progCol,brightAlpha);
-    ctx.fillRect(ex0,Math.min(ye,ey1),pw,Math.abs(ey1-ye));
+    ctx.fillRect(ex0,Math.min(ye,zoneY),pw,Math.abs(zoneY-ye));
     ctx.save();
-    ctx.strokeStyle=rgba(progCol,Math.max(0.65,p.lineOpacity));
-    ctx.fillStyle=rgba(progCol,Math.max(0.65,p.lineOpacity));
-    ctx.lineWidth=Math.max(1.5,p.lineWidth);
-    ctx.setLineDash([5,4]);
+    ctx.strokeStyle=rgba(dark?'#b2b5be':'#787b86',Math.max(0.7,p.lineOpacity*0.85));
+    ctx.lineWidth=1.2;
+    ctx.setLineDash([4,4]);
     ctx.beginPath();ctx.moveTo(ex0,ye);ctx.lineTo(ex1,ey1);ctx.stroke();
-    ctx.setLineDash([]);
-    const ang=Math.atan2(ey1-ye,ex1-ex0),hl=7;
-    if(Math.hypot(ex1-ex0,ey1-ye)>6){
-     ctx.beginPath();
-     ctx.moveTo(ex1,ey1);
-     ctx.lineTo(ex1-hl*Math.cos(ang-0.45),ey1-hl*Math.sin(ang-0.45));
-     ctx.lineTo(ex1-hl*Math.cos(ang+0.45),ey1-hl*Math.sin(ang+0.45));
-     ctx.closePath();ctx.fill();
-    }
     ctx.restore();
    }
   }

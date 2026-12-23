@@ -2903,6 +2903,12 @@ function resolveDataUrl(relUrl) {
   }
   return relUrl;
 }
+function resolveBundledDataUrl(relUrl) {
+  if (IS_CAPACITOR_NATIVE && String(relUrl).startsWith("../data/")) {
+    return "./data/" + String(relUrl).slice("../data/".length);
+  }
+  return null;
+}
 const OfflineData = {
   KEY: "btt2_offline_data_v1",
   DATA_CACHE: "hak-btt2-data-v12",
@@ -3014,16 +3020,24 @@ const OfflineData = {
         const tailUrl = this._abs("../data/tail/" + name);
         const remoteStamp = remoteStamps[name] || "";
         try {
-          const cached = await dataCache.match(fileUrl);
-          if (cached && remoteStamp && stamps[name] === remoteStamp) {
+          let cached = await dataCache.match(fileUrl);
+          const bundledUrl = !cached ? resolveBundledDataUrl("../data/" + name) : null;
+          let baseRes = cached;
+          if (!baseRes && bundledUrl) {
+            try {
+              const bRes = await fetch(bundledUrl, { signal });
+              if (bRes.ok) baseRes = bRes;
+            } catch (_) {}
+          }
+          if (baseRes && remoteStamp && stamps[name] === remoteStamp) {
             skipped++;
           } else {
             let updated = false;
-            if (cached) {
+            if (baseRes) {
               try {
                 const tRes = await fetch(tailUrl + "?t=" + Date.now(), { cache: "no-store", signal });
                 if (tRes.ok) {
-                  const merged = this._mergeTailCsv(await cached.text(), await tRes.text());
+                  const merged = this._mergeTailCsv(await baseRes.text(), await tRes.text());
                   if (merged) {
                     await dataCache.put(fileUrl, new Response(merged, { headers: { "Content-Type": "text/csv; charset=utf-8" } }));
                     if (remoteStamp) stamps[name] = remoteStamp;
@@ -3071,6 +3085,37 @@ const OfflineData = {
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: st })); } catch (_) {}
     return st;
   },
+  async seedFromBundled() {
+    if (!IS_CAPACITOR_NATIVE) return false;
+    const st = this.state();
+    if (Number(st.count) > 0 && st.stamps && Object.keys(st.stamps).length > 0) return false;
+    try {
+      const [idxRes, verRes] = await Promise.all([
+        fetch("./data/index.json"),
+        fetch("./data/version.json").catch(() => null),
+      ]);
+      if (!idxRes.ok) return false;
+      const list = await idxRes.json();
+      if (!Array.isArray(list) || !list.length) return false;
+      let stamps = {};
+      if (verRes && verRes.ok) {
+        const verJson = await verRes.json();
+        if (verJson && typeof verJson.files === "object") stamps = verJson.files;
+      }
+      const next = this.save({
+        downloadedAt: Date.now(),
+        stamps,
+        count: list.length,
+        total: list.length,
+        activeOfflineMode: true,
+        bundledSeeded: true,
+      });
+      try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: next })); } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
   async autoSyncInBackground() {
     const isRemote = isRemoteChartEnv();
     if (!isRemote || navigator.onLine === false) return false;
@@ -3116,6 +3161,15 @@ async function discoverDataFiles() {
           if (Array.isArray(list)) html = list.map(n => `href="${n}"`).join("\n");
         }
       } catch (_) {}
+      if (!html && IS_CAPACITOR_NATIVE) {
+        try {
+          const bRes = await fetch("./data/index.json");
+          if (bRes.ok) {
+            const list = await bRes.json();
+            if (Array.isArray(list)) html = list.map(n => `href="${n}"`).join("\n");
+          }
+        } catch (_) {}
+      }
     }
     if (!html) {
       try {
@@ -3260,6 +3314,19 @@ async function loadCsv(symbol, tfKey, opts) {
               if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
               return rows;
             }
+          }
+          const bundledUrl = resolveBundledDataUrl(url);
+          if (bundledUrl) {
+            try {
+              const bRes = await fetch(bundledUrl);
+              if (bRes.ok) {
+                const rows = parseCsvText(await bRes.text(), url);
+                if (rows.length && Number.isFinite(rows[0].close)) {
+                  if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
+                  return rows;
+                }
+              }
+            } catch (_) {}
           }
         }
         const bust = generation > 0 ? ("?t=" + Date.now()) : "";
@@ -5477,6 +5544,7 @@ function firstAvailableChart(files) {
 <script src="btt2-phone.js?v=6"></script>
 <script>
 (async function boot() {
+  try { await OfflineData.seedFromBundled(); } catch (_) {}
   Theme.apply(Theme.current, false);
   initChart();
   document.getElementById("btnRefreshData")?.addEventListener("click", refreshDataFromDisk);

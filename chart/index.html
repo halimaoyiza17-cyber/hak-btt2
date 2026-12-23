@@ -2909,6 +2909,21 @@ function resolveBundledDataUrl(relUrl) {
   }
   return null;
 }
+async function fetchBundledDataText(relUrl) {
+  const bUrl = resolveBundledDataUrl(relUrl);
+  if (!bUrl) return null;
+  try {
+    const r = await fetch(bUrl);
+    if (r.ok) return await r.text();
+  } catch (_) {}
+  try {
+    if (window.HAKAndroid && typeof window.HAKAndroid.readBundledData === "function") {
+      const txt = window.HAKAndroid.readBundledData(bUrl);
+      if (txt) return txt;
+    }
+  } catch (_) {}
+  return null;
+}
 const OfflineData = {
   KEY: "btt2_offline_data_v1",
   DATA_CACHE: "hak-btt2-data-v12",
@@ -3020,24 +3035,19 @@ const OfflineData = {
         const tailUrl = this._abs("../data/tail/" + name);
         const remoteStamp = remoteStamps[name] || "";
         try {
-          let cached = await dataCache.match(fileUrl);
-          const bundledUrl = !cached ? resolveBundledDataUrl("../data/" + name) : null;
-          let baseRes = cached;
-          if (!baseRes && bundledUrl) {
-            try {
-              const bRes = await fetch(bundledUrl, { signal });
-              if (bRes.ok) baseRes = bRes;
-            } catch (_) {}
+          let baseText = cached ? await cached.text() : null;
+          if (!baseText && IS_CAPACITOR_NATIVE) {
+            baseText = await fetchBundledDataText("../data/" + name);
           }
-          if (baseRes && remoteStamp && stamps[name] === remoteStamp) {
+          if (baseText && remoteStamp && stamps[name] === remoteStamp) {
             skipped++;
           } else {
             let updated = false;
-            if (baseRes) {
+            if (baseText) {
               try {
                 const tRes = await fetch(tailUrl + "?t=" + Date.now(), { cache: "no-store", signal });
                 if (tRes.ok) {
-                  const merged = this._mergeTailCsv(await baseRes.text(), await tRes.text());
+                  const merged = this._mergeTailCsv(baseText, await tRes.text());
                   if (merged) {
                     await dataCache.put(fileUrl, new Response(merged, { headers: { "Content-Type": "text/csv; charset=utf-8" } }));
                     if (remoteStamp) stamps[name] = remoteStamp;
@@ -3090,16 +3100,14 @@ const OfflineData = {
     const st = this.state();
     if (Number(st.count) > 0 && st.stamps && Object.keys(st.stamps).length > 0) return false;
     try {
-      const [idxRes, verRes] = await Promise.all([
-        fetch("./data/index.json"),
-        fetch("./data/version.json").catch(() => null),
-      ]);
-      if (!idxRes.ok) return false;
-      const list = await idxRes.json();
+      const idxTxt = await fetchBundledDataText("../data/index.json");
+      if (!idxTxt) return false;
+      const list = JSON.parse(idxTxt);
       if (!Array.isArray(list) || !list.length) return false;
       let stamps = {};
-      if (verRes && verRes.ok) {
-        const verJson = await verRes.json();
+      const verTxt = await fetchBundledDataText("../data/version.json");
+      if (verTxt) {
+        const verJson = JSON.parse(verTxt);
         if (verJson && typeof verJson.files === "object") stamps = verJson.files;
       }
       const next = this.save({
@@ -3163,9 +3171,9 @@ async function discoverDataFiles() {
       } catch (_) {}
       if (!html && IS_CAPACITOR_NATIVE) {
         try {
-          const bRes = await fetch("./data/index.json");
-          if (bRes.ok) {
-            const list = await bRes.json();
+          const bTxt = await fetchBundledDataText("../data/index.json");
+          if (bTxt) {
+            const list = JSON.parse(bTxt);
             if (Array.isArray(list)) html = list.map(n => `href="${n}"`).join("\n");
           }
         } catch (_) {}
@@ -3315,18 +3323,13 @@ async function loadCsv(symbol, tfKey, opts) {
               return rows;
             }
           }
-          const bundledUrl = resolveBundledDataUrl(url);
-          if (bundledUrl) {
-            try {
-              const bRes = await fetch(bundledUrl);
-              if (bRes.ok) {
-                const rows = parseCsvText(await bRes.text(), url);
-                if (rows.length && Number.isFinite(rows[0].close)) {
-                  if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
-                  return rows;
-                }
-              }
-            } catch (_) {}
+          const bTxt = await fetchBundledDataText(url);
+          if (bTxt) {
+            const rows = parseCsvText(bTxt, url);
+            if (rows.length && Number.isFinite(rows[0].close)) {
+              if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
+              return rows;
+            }
           }
         }
         const bust = generation > 0 ? ("?t=" + Date.now()) : "";

@@ -69,7 +69,7 @@
   const context=Observations.current()?.name||(replayNamespace(app.wlSection)==='pairs'?'Pairs':app.wlSection?.startsWith('bt')?'Backtesting':'Workspace');$('symbolDetails').innerHTML='<div class="detail-name">'+esc(app.symbol)+'<span class="detail-tag">'+esc(tf)+'</span></div><div class="detail-price">'+(last?formatPrice(last.close):'—')+'</div><small>'+esc(context)+' · '+(app.replay.active?'Replay snapshot':'Last loaded candle')+'</small><small>CSV history · '+esc(chartTimezone.replaceAll('_',' '))+'</small>';
   const chartType=$('btnChartType');chartType.innerHTML=icon(app.chartType==='line'?'line':'candles');chartType.setAttribute('aria-label','Chart type: '+app.chartType);chartType.title='Chart type: '+app.chartType;
   $('btt2Timezone').value=chartTimezone;$('followReplay').classList.toggle('active',!!window.BTT2Replay?.follow);$('followReplay').setAttribute('aria-pressed',String(!!window.BTT2Replay?.follow));
-  $('btnPlayPause').innerHTML=icon(app.replay.playing?'pause':'play');
+  if((window.BTT2Split?.getActivePane?.()||1)===1)$('btnPlayPause').innerHTML=icon(app.replay.playing?'pause':'play');
   if(!$('tfMore')){const more=button('tfMore','Choose chart interval','chevron');more.onclick=()=>anchored(TIMEFRAMES.map(t=>({label:({'1d':'1 day','1w':'1 week','1mo':'1 month','3mo':'3 months'})[t.key]||t.label,active:(window.BTT2Split?.getActivePaneState?.()?.tfKey||app.tf.key)===t.key,run:()=>{if(!window.BTT2Split?.routeTfClick?.(t.key))setSymbolTf(app.symbol,t.key);}})),more,'Chart interval');$('tfButtons').append(more);}
   document.querySelectorAll('#tfButtons .tf-btn').forEach(b=>b.setAttribute('aria-label','Interval '+b.textContent.trim()));syncSelection();
  }

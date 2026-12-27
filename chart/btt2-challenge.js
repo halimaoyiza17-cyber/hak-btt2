@@ -26,11 +26,13 @@
 
   let uiState = {
     panelOpen: false,
+    orderMode: 'market', // 'market' | 'pending'
     sizingMode: 'lot', // 'lot' | 'risk'
     lot: 0.01,
     riskUsd: 1,
     slPips: '',
     tpPips: '',
+    pendingEntry: '',
     preferredMode: 'fundingpips' // 'fundingpips' | 'normal'
   };
   try {
@@ -309,7 +311,7 @@
       return `💥 FundingPips #${acct.number} (Phase ${acct.phase}) FAILED: ${breach}`;
     }
 
-    // Phase advancement only cleanly completes when target hit and no active open breach risk
+    // Phase advancement & breach check (open trades only; pending orders stay untouched until triggered)
     const hasOpen = acct.trades.some(t => t.status === 'open');
     const daysDone = (acct.tradingDays || []).length;
     if (acct.phase === 1 && !hasOpen && acct.currentBalance >= acct.phase1Target && daysDone >= acct.minTradingDays) {
@@ -339,7 +341,7 @@
     return null;
   }
 
-  /** Place a live MT5 Market Order (BUY or SELL) cleanly from current candle or explicit Entry/SL/TP. */
+  /** Place MT5 Market OR Pending Order (BUY/SELL). Pending lets user drag Entry line anywhere on chart before fill. */
   function placeMarketOrder(opts) {
     const st = loadStore();
     const acct = st.accounts.find(a => a.mode === uiState.preferredMode && a.status === 'active')
@@ -350,19 +352,33 @@
     }
     const ctx = activeContextSymbolAndBar();
     const sym = root.BTT2Instruments?.cleanSymbol(opts?.symbol || ctx.symbol) || ctx.symbol;
-    const entry = Number.isFinite(opts?.entry) ? opts.entry : ctx.currentPrice;
+    const curPx = ctx.currentPrice;
+    const isPending = opts?.pending != null ? !!opts.pending : (uiState.orderMode === 'pending' && opts?.shapeId == null);
+    let entry = Number.isFinite(opts?.entry) ? opts.entry : curPx;
+    if (isPending && !Number.isFinite(opts?.entry)) {
+      const typed = Number(uiState.pendingEntry);
+      if (Number.isFinite(typed) && typed > 0) entry = typed;
+      else if (Number.isFinite(curPx)) entry = curPx;
+    }
     if (!Number.isFinite(entry)) throw new Error('Chart price not ready.');
     const side = opts?.side === 'short' ? 'short' : 'long';
     const dir = side === 'short' ? -1 : 1;
 
     const sp = root.BTT2Instruments?.specFor(sym);
+    const prec = sp?.precision ?? 2;
+    if (isPending && !Number.isFinite(opts?.entry) && !(Number(uiState.pendingEntry) > 0) && Number.isFinite(curPx)) {
+      // Offset default pending entry slightly from current price so Entry line is immediately distinct and draggable!
+      const stepOffset = sp ? Math.max(sp.tickSize * 5, sp.pipSize * 3) : Math.max(0.01, curPx * 0.0005);
+      entry = Number((curPx - dir * stepOffset).toFixed(prec));
+    }
+
     let sl = Number.isFinite(opts?.sl) ? opts.sl : null;
     let tp = Number.isFinite(opts?.tp) ? opts.tp : null;
     if (sl == null && Number(uiState.slPips) > 0 && sp) {
-      sl = Number((entry - dir * Number(uiState.slPips) * sp.pipSize).toFixed(sp.precision));
+      sl = Number((entry - dir * Number(uiState.slPips) * sp.pipSize).toFixed(prec));
     }
     if (tp == null && Number(uiState.tpPips) > 0 && sp) {
-      tp = Number((entry + dir * Number(uiState.tpPips) * sp.pipSize).toFixed(sp.precision));
+      tp = Number((entry + dir * Number(uiState.tpPips) * sp.pipSize).toFixed(prec));
     }
 
     const calcOpts = uiState.sizingMode === 'risk' && sl != null
@@ -371,16 +387,15 @@
     const calc = root.BTT2Instruments?.calcPosition(sym, entry, sl, tp, side, calcOpts, ctx.refTime);
     const lot = calc?.lot || 0.01;
 
-    // Official FundingPips margin check on $5K account
     const neededMargin = calc?.marginUsd || 0;
     const usedMargin = acct.trades.filter(t => t.status === 'open').reduce((s, t) => s + (t.marginUsd || 0), 0);
     const eq = acct.currentBalance + accountFloatingUsd(acct);
-    if (acct.mode === 'fundingpips' && usedMargin + neededMargin > eq) {
+    if (!isPending && acct.mode === 'fundingpips' && usedMargin + neededMargin > eq) {
       throw new Error(`Insufficient FundingPips free margin (${sym} 1:${sp?.leverage || 100} requires ${money(neededMargin)}, free ${money(eq - usedMargin)}). Reduce lot size.`);
     }
 
     ensureDailyAnchor(acct, ctx.refTime);
-    if (acct.mode === 'fundingpips') {
+    if (!isPending && acct.mode === 'fundingpips') {
       const dk = utcPlus3DayKey(ctx.refTime);
       if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
     }
@@ -398,18 +413,67 @@
       marginUsd: Number(neededMargin.toFixed(2)),
       openedBarTime: ctx.lastBar?.time ?? ctx.refTime,
       lastCheckedBarTime: ctx.lastBar?.time ?? ctx.refTime,
-      status: 'open',
+      status: isPending ? 'pending' : 'open',
       pnlUsd: 0,
+      balanceAfter: null,
       exitPrice: null,
       phaseOpened: acct.phase || 1,
       openedAt: Date.now(),
       closedAt: null
     };
     acct.trades.push(trade);
-    const note = checkProgressionAndBreach(acct, ctx.refTime);
+    const note = isPending ? null : checkProgressionAndBreach(acct, ctx.refTime);
     saveStore(st);
-    try { root.BTT2UI?.toast?.(note || `${sym} ${side === 'long' ? 'BUY' : 'SELL'} ${lot.toFixed(2)} lot @ ${entry.toFixed(sp?.precision ?? 2)}`); } catch (_) {}
+    const actionTxt = isPending
+      ? `${sym} ${side === 'long' ? 'BUY' : 'SELL'} PENDING ${lot.toFixed(2)} @ ${entry.toFixed(prec)} — drag ENTRY line anywhere`
+      : `${sym} ${side === 'long' ? 'BUY' : 'SELL'} ${lot.toFixed(2)} lot @ ${entry.toFixed(prec)}`;
+    try { root.BTT2UI?.toast?.(note || actionTxt); } catch (_) {}
     return { acct, trade };
+  }
+
+  /** Trigger a pending order immediately at current price or cancel it cleanly. */
+  function fillPendingNow(tradeId) {
+    const st = loadStore();
+    for (const acct of st.accounts) {
+      if (acct.status !== 'active') continue;
+      const tr = acct.trades.find(t => t.id === tradeId && t.status === 'pending');
+      if (!tr) continue;
+      const lp = latestPriceForSymbol(tr.symbol);
+      const px = Number.isFinite(lp.price) ? lp.price : tr.entry;
+      const sp = root.BTT2Instruments?.specFor(tr.symbol);
+      const prec = sp?.precision ?? 2;
+      const delta = px - tr.entry;
+      tr.entry = Number(px.toFixed(prec));
+      if (tr.sl != null) tr.sl = Number((tr.sl + delta).toFixed(prec));
+      if (tr.tp != null) tr.tp = Number((tr.tp + delta).toFixed(prec));
+      tr.status = 'open';
+      tr.openedBarTime = lp.bar?.time ?? lp.time;
+      tr.lastCheckedBarTime = tr.openedBarTime;
+      if (acct.mode === 'fundingpips') {
+        ensureDailyAnchor(acct, lp.time);
+        const dk = utcPlus3DayKey(lp.time);
+        if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
+      }
+      const msg = checkProgressionAndBreach(acct, lp.time);
+      saveStore(st);
+      if (msg) try { root.BTT2UI?.toast?.(msg); } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+
+  function cancelPendingOrder(tradeId) {
+    const st = loadStore();
+    for (const acct of st.accounts) {
+      const idx = acct.trades.findIndex(t => t.id === tradeId && t.status === 'pending');
+      if (idx >= 0) {
+        acct.trades.splice(idx, 1);
+        saveStore(st);
+        try { root.BTT2UI?.toast?.('Pending order cancelled'); } catch (_) {}
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Legacy / selected Long-Short box entry helper — uses exact same MT5 engine! */
@@ -431,14 +495,22 @@
     let updated = false;
     for (const acct of st.accounts) {
       if (acct.status !== 'active') continue;
-      const tr = acct.trades.find(t => t.id === tradeId && t.status === 'open');
+      const tr = acct.trades.find(t => t.id === tradeId && (t.status === 'open' || t.status === 'pending'));
       if (!tr) continue;
+      const sp = root.BTT2Instruments?.specFor(tr.symbol);
+      const prec = sp?.precision ?? 5;
       const dir = tr.side === 'short' ? -1 : 1;
+      if (patch.entry !== undefined && tr.status === 'pending' && Number.isFinite(patch.entry) && patch.entry > 0) {
+        const delta = patch.entry - tr.entry;
+        tr.entry = Number(patch.entry.toFixed(prec));
+        if (tr.sl != null) tr.sl = Number((tr.sl + delta).toFixed(prec));
+        if (tr.tp != null) tr.tp = Number((tr.tp + delta).toFixed(prec));
+      }
       if (patch.sl !== undefined) {
-        if (patch.sl === null || (dir * (tr.entry - patch.sl) > 0)) tr.sl = patch.sl;
+        if (patch.sl === null || (dir * (tr.entry - patch.sl) > 0)) tr.sl = patch.sl != null ? Number(patch.sl.toFixed(prec)) : null;
       }
       if (patch.tp !== undefined) {
-        if (patch.tp === null || (dir * (patch.tp - tr.entry) > 0)) tr.tp = patch.tp;
+        if (patch.tp === null || (dir * (patch.tp - tr.entry) > 0)) tr.tp = patch.tp != null ? Number(patch.tp.toFixed(prec)) : null;
       }
       updated = true;
     }
@@ -460,6 +532,7 @@
       tr.exitPrice = px;
       tr.closedAt = Date.now();
       acct.currentBalance = Number((acct.currentBalance + pnl).toFixed(2));
+      tr.balanceAfter = acct.currentBalance;
       const msg = checkProgressionAndBreach(acct, lp.time);
       saveStore(st);
       if (msg) try { root.BTT2UI?.toast?.(msg); } catch (_) {}
@@ -514,8 +587,7 @@
       if (acct.mode === 'fundingpips') ensureDailyAnchor(acct, ctx.refTime);
 
       for (const tr of acct.trades) {
-        if (tr.status !== 'open') continue;
-        // Scan newly arrived bars for active symbol
+        if (tr.status !== 'open' && tr.status !== 'pending') continue;
         if (tr.symbol === ctx.symbol && ctx.bars.length) {
           const dir = tr.side === 'short' ? -1 : 1;
           for (const b of ctx.bars) {
@@ -523,10 +595,25 @@
             tr.lastCheckedBarTime = b.time;
             if (acct.mode === 'fundingpips') ensureDailyAnchor(acct, b.time);
 
+            // Check if a Pending order gets filled on this bar
+            if (tr.status === 'pending') {
+              const touched = b.low <= tr.entry && b.high >= tr.entry;
+              if (!touched) continue;
+              tr.status = 'open';
+              tr.openedBarTime = b.time;
+              tr.filledAt = Date.now();
+              if (acct.mode === 'fundingpips') {
+                const dk = utcPlus3DayKey(b.time);
+                if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
+              }
+              changed = true;
+              notifyMsg = notifyMsg || `⚡ Pending Triggered: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} @ ${tr.entry}`;
+              continue; // Check SL/TP starting next bar chronologically
+            }
+
             const hitSl = tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
             const hitTp = tr.tp != null && (dir === 1 ? b.high >= tr.tp : b.low <= tr.tp);
             if (hitSl || hitTp) {
-              // Conservative: if both hit in same bar, SL hits first unless open-to-TP check
               const exitPx = hitSl ? tr.sl : tr.tp;
               const pnl = Number(tradePriceMoveUsd(tr, exitPx).toFixed(2));
               tr.status = hitSl ? 'loss' : 'win';
@@ -534,6 +621,7 @@
               tr.exitPrice = exitPx;
               tr.closedAt = Date.now();
               acct.currentBalance = Number((acct.currentBalance + pnl).toFixed(2));
+              tr.balanceAfter = acct.currentBalance;
               changed = true;
               break;
             }
@@ -577,7 +665,7 @@
     const act = activeAccount();
     if (!act) return [];
     const curSym = root.BTT2Instruments?.cleanSymbol((root.BTT2_APP || root.app)?.symbol || '') || '';
-    return act.trades.filter(t => t.status === 'open' && t.symbol === curSym);
+    return act.trades.filter(t => (t.status === 'open' || t.status === 'pending') && t.symbol === curSym);
   }
 
   function tradeLineCoords(tr) {
@@ -608,51 +696,66 @@
       const coords = tradeLineCoords(tr);
       if (!coords || !Number.isFinite(coords.yEntry)) continue;
       const isDragThis = dragState && dragState.tradeId === tr.id;
-      const slPx = (isDragThis && dragState.field === 'sl') ? dragState.previewPrice : tr.sl;
-      const tpPx = (isDragThis && dragState.field === 'tp') ? dragState.previewPrice : tr.tp;
+      const isPending = tr.status === 'pending';
+      const dragDelta = (isDragThis && dragState.field === 'entry') ? (dragState.previewPrice - tr.entry) : 0;
+      const entryPx = (isDragThis && dragState.field === 'entry') ? dragState.previewPrice : tr.entry;
+      const slPx = (isDragThis && dragState.field === 'sl') ? dragState.previewPrice : (tr.sl != null ? tr.sl + dragDelta : null);
+      const tpPx = (isDragThis && dragState.field === 'tp') ? dragState.previewPrice : (tr.tp != null ? tr.tp + dragDelta : null);
+      const yEntry = root.Coords.priceToY(entryPx);
       const ySl = slPx != null ? root.Coords.priceToY(slPx) : null;
       const yTp = tpPx != null ? root.Coords.priceToY(tpPx) : null;
+      if (!Number.isFinite(yEntry)) continue;
 
-      // Entry line + Live P&L Tag
-      const livePnl = tradePriceMoveUsd(tr, curPx);
-      const entryCol = livePnl >= 0 ? '#089981' : '#f23645';
-      ctx2d.strokeStyle = '#2962ff';
-      ctx2d.lineWidth = 1.5;
+      let label, entryCol, lineCol;
+      if (isPending) {
+        const ordType = tr.side === 'short'
+          ? (entryPx >= curPx ? 'SELL LIMIT' : 'SELL STOP')
+          : (entryPx <= curPx ? 'BUY LIMIT' : 'BUY STOP');
+        label = `${ordType} ${tr.lot.toFixed(2)} @ ${entryPx.toFixed(prec)}`;
+        entryCol = '#d97706';
+        lineCol = '#f59e0b';
+      } else {
+        const livePnl = tradePriceMoveUsd(tr, curPx);
+        entryCol = livePnl >= 0 ? '#089981' : '#f23645';
+        lineCol = '#2962ff';
+        label = `${tr.side === 'short' ? 'SELL' : 'BUY'} ${tr.lot.toFixed(2)} · ${signedMoney(livePnl)}`;
+      }
+
+      ctx2d.strokeStyle = lineCol;
+      ctx2d.lineWidth = isDragThis && dragState.field === 'entry' ? 2.2 : 1.5;
       ctx2d.setLineDash([4, 3]);
       ctx2d.beginPath();
-      ctx2d.moveTo(0, coords.yEntry);
-      ctx2d.lineTo(right, coords.yEntry);
+      ctx2d.moveTo(0, yEntry);
+      ctx2d.lineTo(right, yEntry);
       ctx2d.stroke();
 
       ctx2d.setLineDash([]);
-      const label = `${tr.side === 'short' ? 'SELL' : 'BUY'} ${tr.lot.toFixed(2)} · ${signedMoney(livePnl)}`;
       ctx2d.font = '700 11px -apple-system,Segoe UI,Arial,sans-serif';
       const lw = ctx2d.measureText(label).width + 14;
       const lx = Math.max(8, right - lw - 12);
       ctx2d.fillStyle = entryCol;
-      ctx2d.fillRect(lx, coords.yEntry - 10, lw, 20);
+      ctx2d.fillRect(lx, yEntry - 10, lw, 20);
       ctx2d.fillStyle = '#fff';
       ctx2d.textBaseline = 'middle';
-      ctx2d.fillText(label, lx + 7, coords.yEntry);
+      ctx2d.fillText(label, lx + 7, yEntry);
 
-      // Drag quick pills right left of Entry badge if SL or TP not yet placed
       if (ySl == null) {
-        ctx2d.fillStyle = 'rgba(242,54,69,0.88)';
-        ctx2d.fillRect(lx - 44, coords.yEntry - 10, 40, 20);
+        ctx2d.fillStyle = 'rgba(242,54,69,0.9)';
+        ctx2d.fillRect(lx - 44, yEntry - 10, 40, 20);
         ctx2d.fillStyle = '#fff';
-        ctx2d.fillText('+SL', lx - 35, coords.yEntry);
+        ctx2d.fillText('+SL', lx - 35, yEntry);
       }
       if (yTp == null) {
-        ctx2d.fillStyle = 'rgba(8,153,129,0.88)';
-        ctx2d.fillRect(lx - (ySl == null ? 88 : 44), coords.yEntry - 10, 40, 20);
+        ctx2d.fillStyle = 'rgba(8,153,129,0.9)';
+        ctx2d.fillRect(lx - (ySl == null ? 88 : 44), yEntry - 10, 40, 20);
         ctx2d.fillStyle = '#fff';
-        ctx2d.fillText('+TP', lx - (ySl == null ? 79 : 35), coords.yEntry);
+        ctx2d.fillText('+TP', lx - (ySl == null ? 79 : 35), yEntry);
       }
 
-      // Draw SL horizontal line
       if (ySl != null && Number.isFinite(ySl)) {
-        const slPnl = tradePriceMoveUsd(tr, slPx);
-        const slPips = Math.abs(tr.entry - slPx) / (sp?.pipSize || 1);
+        const dir = tr.side === 'short' ? -1 : 1;
+        const slPnl = dir * (slPx - entryPx) * tr.lot * tr.usdPerPricePerLot;
+        const slPips = Math.abs(entryPx - slPx) / (sp?.pipSize || 1);
         ctx2d.strokeStyle = '#f23645';
         ctx2d.lineWidth = isDragThis && dragState.field === 'sl' ? 2 : 1.3;
         ctx2d.setLineDash([6, 4]);
@@ -666,10 +769,10 @@
         ctx2d.fillText(tSl, Math.max(8, right - sw - 12) + 6, ySl);
       }
 
-      // Draw TP horizontal line
       if (yTp != null && Number.isFinite(yTp)) {
-        const tpPnl = tradePriceMoveUsd(tr, tpPx);
-        const tpPips = Math.abs(tpPx - tr.entry) / (sp?.pipSize || 1);
+        const dir = tr.side === 'short' ? -1 : 1;
+        const tpPnl = dir * (tpPx - entryPx) * tr.lot * tr.usdPerPricePerLot;
+        const tpPips = Math.abs(tpPx - entryPx) / (sp?.pipSize || 1);
         ctx2d.strokeStyle = '#089981';
         ctx2d.lineWidth = isDragThis && dragState.field === 'tp' ? 2 : 1.3;
         ctx2d.setLineDash([6, 4]);
@@ -695,28 +798,31 @@
       for (const tr of trades) {
         const coords = tradeLineCoords(tr);
         if (!coords) continue;
-        // Hit SL line
         if (coords.ySl != null && Math.abs(p.y - coords.ySl) <= 10) {
           dragState = { tradeId: tr.id, field: 'sl', previewPrice: tr.sl, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
           inter?._pan?.(false);
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
           return true;
         }
-        // Hit TP line
         if (coords.yTp != null && Math.abs(p.y - coords.yTp) <= 10) {
           dragState = { tradeId: tr.id, field: 'tp', previewPrice: tr.tp, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
           inter?._pan?.(false);
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
           return true;
         }
-        // Hit Entry line or +SL / +TP tag to spawn & drag SL/TP directly off Entry!
-        if (Math.abs(p.y - coords.yEntry) <= 12 && p.x >= Math.max(0, right - 320)) {
+        if (Math.abs(p.y - coords.yEntry) <= 12) {
+          // If tapping +SL / +TP pill area near right label, spawn SL/TP; on Pending orders dragging anywhere else moves Entry!
           const curPx = tr.entry;
-          const livePnl = tradePriceMoveUsd(tr, (root.BTT2_APP || root.app)?.renderedBars?.at(-1)?.close ?? tr.entry);
-          const lblW = 140; // approximate area for +SL / +TP chips
-          const field = tr.sl == null ? 'sl' : tr.tp == null ? 'tp' : null;
-          if (field) {
+          const nearRight = p.x >= Math.max(0, right - 320);
+          if (nearRight && (tr.sl == null || tr.tp == null) && (tr.status !== 'pending' || p.x < right - 190)) {
+            const field = tr.sl == null ? 'sl' : 'tp';
             dragState = { tradeId: tr.id, field, previewPrice: curPx, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
+            inter?._pan?.(false);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+            return true;
+          }
+          if (tr.status === 'pending') {
+            dragState = { tradeId: tr.id, field: 'entry', previewPrice: curPx, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
             inter?._pan?.(false);
             try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
             return true;
@@ -740,11 +846,13 @@
       const ds = dragState;
       dragState = null;
       inter?._pan?.(true);
-      const valid = ds.field === 'sl'
-        ? (ds.dir * (ds.entry - ds.previewPrice) > 0)
-        : (ds.dir * (ds.previewPrice - ds.entry) > 0);
-      if (valid) {
-        updateTradeLevels(ds.tradeId, { [ds.field]: ds.previewPrice });
+      if (ds.field === 'entry') {
+        updateTradeLevels(ds.tradeId, { entry: ds.previewPrice });
+      } else {
+        const valid = ds.field === 'sl'
+          ? (ds.dir * (ds.entry - ds.previewPrice) > 0)
+          : (ds.dir * (ds.previewPrice - ds.entry) > 0);
+        if (valid) updateTradeLevels(ds.tradeId, { [ds.field]: ds.previewPrice });
       }
       root.Renderer?.render?.();
       return true;
@@ -828,7 +936,7 @@
       statusLine = `Normal · Eq ${money(met.equity)}`;
     }
 
-    const openTrades = act ? act.trades.filter(t => t.status === 'open') : [];
+    const activeTrades = act ? act.trades.filter(t => t.status === 'open' || t.status === 'pending') : [];
 
     bar.innerHTML = `
       <div class="mt5-head" id="mt5DragHead">
@@ -839,8 +947,12 @@
         <button type="button" id="mt5HideBtn" title="Hide panel">✕</button>
       </div>
       <div class="mt5-body">
+        <div class="mt5-row">
+          <button type="button" class="mt5-chip ${uiState.orderMode !== 'pending' ? 'on' : ''}" data-mt5-ord="market">Market</button>
+          <button type="button" class="mt5-chip ${uiState.orderMode === 'pending' ? 'on' : ''}" data-mt5-ord="pending">Pending (Move Entry)</button>
+        </div>
         <div class="mt5-bs-row">
-          <button type="button" class="mt5-sell" id="mt5SellBtn"><span>SELL</span><small>${pxStr}</small></button>
+          <button type="button" class="mt5-sell" id="mt5SellBtn"><span>${uiState.orderMode === 'pending' ? 'SELL PENDING' : 'SELL'}</span><small>${pxStr}</small></button>
           <div class="mt5-lot-box">
             <span style="font-size:9px;color:var(--text-dim)">${uiState.sizingMode === 'risk' ? 'RISK $' : 'LOT SIZE'}</span>
             <div class="mt5-lot-step">
@@ -849,7 +961,7 @@
               <button type="button" id="mt5IncBtn">+</button>
             </div>
           </div>
-          <button type="button" class="mt5-buy" id="mt5BuyBtn"><span>BUY</span><small>${pxStr}</small></button>
+          <button type="button" class="mt5-buy" id="mt5BuyBtn"><span>${uiState.orderMode === 'pending' ? 'BUY PENDING' : 'BUY'}</span><small>${pxStr}</small></button>
         </div>
         <div class="mt5-row">
           <button type="button" class="mt5-chip ${uiState.sizingMode === 'lot' && uiState.lot === 0.01 ? 'on' : ''}" data-mt5-lot="0.01">0.01 Lot</button>
@@ -861,8 +973,16 @@
           <label>SL (${sp?.unit || 'pips'})<input type="number" id="mt5SlPipsInp" placeholder="Drag on chart" value="${esc(uiState.slPips)}"></label>
           <label>TP (${sp?.unit || 'pips'})<input type="number" id="mt5TpPipsInp" placeholder="Drag on chart" value="${esc(uiState.tpPips)}"></label>
         </div>
+        ${uiState.orderMode === 'pending' ? `<div class="mt5-sltp" style="grid-template-columns:1fr"><label>Entry Price (optional — or drag ENTRY line)<input type="number" step="any" id="mt5PendEntryInp" placeholder="Auto offset near ${pxStr}" value="${esc(uiState.pendingEntry)}"></label></div>` : ''}
         <div class="mt5-stats"><span>${esc(statusLine)}</span></div>
-        ${openTrades.length ? `<div class="mt5-tr-list">${openTrades.map(tr => {
+        ${activeTrades.length ? `<div class="mt5-tr-list">${activeTrades.map(tr => {
+          if (tr.status === 'pending') {
+            return `<div class="mt5-tr-row">
+              <span style="flex:1"><strong>${esc(tr.symbol)}</strong> <span style="color:#f59e0b">PEND ${tr.side === 'short' ? 'SELL' : 'BUY'}</span> ${tr.lot.toFixed(2)} @ ${tr.entry}</span>
+              <button type="button" data-mt5-fill="${esc(tr.id)}">Fill</button>
+              <button type="button" data-mt5-cancel="${esc(tr.id)}">Cancel</button>
+            </div>`;
+          }
           const lp = latestPriceForSymbol(tr.symbol).price ?? tr.entry;
           const pnl = tradePriceMoveUsd(tr, lp);
           const col = pnl >= 0 ? '#089981' : '#f23645';
@@ -925,6 +1045,13 @@
       saveUiPrefs(); renderTradeBar(); root.Renderer?.render?.();
     });
 
+    bar.querySelectorAll('[data-mt5-ord]').forEach(b => b.onclick = () => {
+      uiState.orderMode = b.dataset.mt5Ord;
+      saveUiPrefs(); renderTradeBar();
+    });
+    if (bar.querySelector('#mt5PendEntryInp')) {
+      bar.querySelector('#mt5PendEntryInp').onchange = (e) => { uiState.pendingEntry = e.target.value; saveUiPrefs(); };
+    }
     bar.querySelector('#mt5SlPipsInp').onchange = (e) => { uiState.slPips = e.target.value; saveUiPrefs(); };
     bar.querySelector('#mt5TpPipsInp').onchange = (e) => { uiState.tpPips = e.target.value; saveUiPrefs(); };
 
@@ -937,9 +1064,11 @@
     };
     bar.querySelector('#mt5SellBtn').onclick = () => execOrder('short');
     bar.querySelector('#mt5BuyBtn').onclick = () => execOrder('long');
+    bar.querySelectorAll('[data-mt5-fill]').forEach(b => b.onclick = () => fillPendingNow(b.dataset.mt5Fill));
+    bar.querySelectorAll('[data-mt5-cancel]').forEach(b => b.onclick = () => cancelPendingOrder(b.dataset.mt5Cancel));
     bar.querySelectorAll('[data-mt5-close]').forEach(b => b.onclick = () => closeTradeManually(b.dataset.mt5Close));
     bar.querySelectorAll('[data-mt5-be]').forEach(b => b.onclick = () => {
-      const tr = openTrades.find(t => t.id === b.dataset.mt5Be);
+      const tr = activeTrades.find(t => t.id === b.dataset.mt5Be && t.status === 'open');
       if (tr) {
         const st = loadStore();
         for (const a of st.accounts) {
@@ -1043,12 +1172,58 @@
     };
   }
 
+  function renderTradesLedger(acct) {
+    const trades = acct?.trades || [];
+    if (!trades.length) {
+      return '<div style="font-size:11px;color:var(--text-dim);padding:6px 0">No trades taken yet on this account. Open BUY or SELL on any pair to start building history.</div>';
+    }
+    let html = `<div style="max-height:210px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;margin-top:6px">
+      <div style="display:grid;grid-template-columns:28px 1fr auto auto;gap:6px;padding:5px 8px;font-size:10px;font-weight:700;color:var(--text-dim);border-bottom:1px solid var(--border);background:var(--panel)">
+        <span>#</span><span>Pair · Side · Lot</span><span>P&amp;L</span><span>Balance</span>
+      </div>`;
+    let runBal = acct.startBalance;
+    const rows = trades.map((tr, i) => {
+      const sp = root.BTT2Instruments?.specFor(tr.symbol);
+      const prec = sp?.precision ?? 2;
+      const sideLabel = tr.side === 'short' ? 'SELL' : 'BUY';
+      let pnlVal = tr.pnlUsd;
+      let statusBadge = tr.status === 'win' ? 'WIN' : tr.status === 'loss' ? 'LOSS' : tr.status.toUpperCase();
+      if (tr.status === 'open') {
+        const lp = latestPriceForSymbol(tr.symbol).price ?? tr.entry;
+        pnlVal = Number(tradePriceMoveUsd(tr, lp).toFixed(2));
+      } else if (tr.status === 'pending') {
+        pnlVal = null;
+      } else if (tr.balanceAfter != null) {
+        runBal = tr.balanceAfter;
+      } else {
+        runBal = Number((runBal + (Number(pnlVal) || 0)).toFixed(2));
+      }
+      const pnlCol = tr.status === 'pending' ? '#f59e0b' : (pnlVal >= 0 ? '#089981' : '#f23645');
+      const pxMeta = tr.exitPrice != null
+        ? `${Number(tr.entry).toFixed(prec)} → ${Number(tr.exitPrice).toFixed(prec)}`
+        : `@ ${Number(tr.entry).toFixed(prec)}`;
+      const balText = tr.status === 'pending' ? 'Pending' : tr.status === 'open' ? 'Open' : money(tr.balanceAfter ?? runBal);
+      return `<div style="display:grid;grid-template-columns:28px 1fr auto auto;gap:6px;align-items:center;padding:6px 8px;font-size:11px;border-bottom:1px solid var(--border)">
+        <span style="color:var(--text-dim);font-weight:700">#${i + 1}</span>
+        <div>
+          <div><strong>${esc(tr.symbol)}</strong> · ${sideLabel} ${Number(tr.lot).toFixed(2)} <span style="font-size:10px;color:${pnlCol};font-weight:700">${statusBadge}</span></div>
+          <div style="font-size:10px;color:var(--text-dim)">${pxMeta}</div>
+        </div>
+        <strong style="color:${pnlCol};font-variant-numeric:tabular-nums">${pnlVal == null ? '—' : signedMoney(pnlVal)}</strong>
+        <span style="font-size:10px;color:var(--text-dim);font-variant-numeric:tabular-nums">${balText}</span>
+      </div>`;
+    });
+    html += rows.reverse().join('') + '</div>';
+    return html;
+  }
+
   function openDashboardModal(pendingShape) {
     syncOpenTrades();
     const shade = document.createElement('div');
     shade.className = 'dialog-shade btt2-ui';
     document.body.appendChild(shade);
     let activeTab = uiState.preferredMode || 'fundingpips'; // 'fundingpips' | 'normal'
+    const expandedPast = new Set();
 
     const render = () => {
       const fpAll = allAccounts('fundingpips').slice().reverse();
@@ -1077,7 +1252,9 @@
               ${fpAct.phase === 3 && (fpAct.currentBalance - fpAct.startBalance >= 50) ? `<button type="button" class="template-chip" id="dashReqPayout">💸 Request 80% Payout (${money((fpAct.currentBalance - fpAct.startBalance) * 0.8)})</button>` : ''}
               ${fpAct.phase === 3 ? `<button type="button" class="template-chip" id="dashRetireMaster">Archive Master & Start New</button>` : ''}
             </div>
-            <small>Locked Challenge: No delete allowed. Phase 1 (+8%) & Phase 2 (+5%) run on exact FundingPips rules until passed or blown.</small>`;
+            <h3 style="margin:10px 0 4px">Trade History (${fpAct.trades.length})</h3>
+            ${renderTradesLedger(fpAct)}
+            <small style="display:block;margin-top:6px">Locked Challenge: No delete allowed. Phase 1 (+8%) & Phase 2 (+5%) run on exact FundingPips rules until passed or blown.</small>`;
         } else {
           bodyHtml += `
             <div class="dialog-summary" style="margin-bottom:10px">
@@ -1099,8 +1276,15 @@
         if (fpHist.length) {
           bodyHtml += `<h3>Locked FundingPips History (${fpHist.length})</h3>`;
           for (const a of fpHist) {
+            const isExp = expandedPast.has(a.id);
             const badge = a.status === 'passed' ? `<strong style="color:#089981">MASTER PASSED · Payouts ${money(a.totalPayoutsUsd || 0)}</strong>` : `<strong style="color:#f23645">FAILED Phase ${a.phase}</strong>`;
-            bodyHtml += `<div class="dialog-summary" style="margin-bottom:6px;display:flex;justify-content:space-between;gap:8px"><span>#${a.number} (${a.dailyLossPct}% DL) · ${a.trades.length} trades</span><span>${badge}</span></div>`;
+            bodyHtml += `<div class="dialog-summary" style="margin-bottom:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span>#${a.number} (${a.dailyLossPct}% DL) · ${a.trades.length} trades</span>
+                <span>${badge} <button type="button" class="template-chip" data-expand-acct="${esc(a.id)}" style="margin-left:6px;padding:2px 7px;font-size:10px">${isExp ? 'Hide ▲' : 'Trades ▾'}</button></span>
+              </div>
+              ${isExp ? renderTradesLedger(a) : ''}
+            </div>`;
           }
         }
       } else {
@@ -1112,7 +1296,9 @@
               Balance: <strong style="font-size:15px">${money(normAct.currentBalance)}</strong> · Equity: <strong style="color:${m.floating >= 0 ? '#089981' : '#f23645'}">${money(m.equity)}</strong><br>
               <small>Normal live-style rules: trade with 0.01 lot or $1–$3 risk freely (no prop daily drawdown limit; blows at $0.00).</small>
             </div>
-            <button type="button" class="primary" id="dashOpenMt5" style="margin-bottom:10px">⚡ Open MT5 Buy/Sell Panel</button>`;
+            <button type="button" class="primary" id="dashOpenMt5" style="margin-bottom:10px">⚡ Open MT5 Buy/Sell Panel</button>
+            <h3 style="margin:6px 0 4px">Trade History (${normAct.trades.length})</h3>
+            ${renderTradesLedger(normAct)}`;
         } else {
           bodyHtml += `
             <div class="dialog-summary" style="margin-bottom:10px">Start a Normal Practice Account ($10, $5, or custom). Ideal for practicing 0.01 lots & $1–$3 risk freely without prop daily rules.</div>
@@ -1129,8 +1315,15 @@
         if (normHist.length) {
           bodyHtml += `<h3>Normal Account History (${normHist.length})</h3>`;
           for (const a of normHist) {
+            const isExp = expandedPast.has(a.id);
             const badge = a.status === 'passed' ? '<strong style="color:#089981">TARGET HIT ✓</strong>' : '<strong style="color:#f23645">BLOWN ✕</strong>';
-            bodyHtml += `<div class="dialog-summary" style="margin-bottom:6px;display:flex;justify-content:space-between"><span>#${a.number} (${money(a.startBalance)}) · ${a.trades.length} trades</span><span>${badge} (${money(a.currentBalance)})</span></div>`;
+            bodyHtml += `<div class="dialog-summary" style="margin-bottom:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span>#${a.number} (${money(a.startBalance)}) · ${a.trades.length} trades</span>
+                <span>${badge} (${money(a.currentBalance)}) <button type="button" class="template-chip" data-expand-acct="${esc(a.id)}" style="margin-left:6px;padding:2px 7px;font-size:10px">${isExp ? 'Hide ▲' : 'Trades ▾'}</button></span>
+              </div>
+              ${isExp ? renderTradesLedger(a) : ''}
+            </div>`;
           }
         }
       }
@@ -1192,6 +1385,11 @@
       });
       shade.querySelector('#dashRetireMaster')?.addEventListener('click', () => {
         try { retireMasterAccount(); render(); } catch (e) { shade.querySelector('#chgDashErr').textContent = e.message; }
+      });
+      shade.querySelectorAll('[data-expand-acct]').forEach(b => b.onclick = () => {
+        const id = b.dataset.expandAcct;
+        if (expandedPast.has(id)) expandedPast.delete(id); else expandedPast.add(id);
+        render();
       });
       shade.querySelector('#dashTakeShape')?.addEventListener('click', () => { shade.remove(); openTakeTradeDialog(pendingShape); });
     };
@@ -1255,7 +1453,7 @@
   root.BTT2Challenge = {
     loadStore, activeAccount, allAccounts, accountMetrics,
     createFundingPipsAccount, createNormalAccount,
-    placeMarketOrder, enterTrade, updateTradeLevels, closeTradeManually,
+    placeMarketOrder, enterTrade, updateTradeLevels, fillPendingNow, cancelPendingOrder, closeTradeManually,
     requestMasterPayout, retireMasterAccount, syncOpenTrades,
     tradeSizingDefaults, toggleTradeBar, openTakeTradeDialog, openDashboardModal,
     drawChartTrades, handleChartPointer, updateTopButton

@@ -105,19 +105,26 @@
     let lastEmitSig = '';
 
     function emitStateToParent() {
-      if (!(root.BTT2_APP || root.app)) return;
-      const sym = (root.BTT2_APP || root.app).symbol || 'EURUSD';
-      const tfKey = (root.BTT2_APP || root.app).tf?.key || '15m';
-      const tfLabel = (root.BTT2_APP || root.app).tf?.label || tfKey;
-      const wlSection = (root.BTT2_APP || root.app).wlSection || 'pairs';
+      const a = (root.BTT2_APP || root.app);
+      if (!a) return;
+      const sym = a.symbol || 'EURUSD';
+      const tfKey = a.tf?.key || '15m';
+      const tfLabel = a.tf?.label || tfKey;
+      const wlSection = a.wlSection || 'pairs';
       const tool = root.Interaction?.tool || 'cursor';
+      const rp = {
+        active: !!a.replay?.active,
+        playing: !!a.replay?.playing,
+        clockTime: a.replay?.clockTime ?? null,
+        status: document.getElementById('replayStatus')?.textContent || (a.replay?.active ? 'Replay active' : 'Live view')
+      };
       updatePaneBadge(badgeEl, sym, tfLabel, wlSection);
-      const sig = `${sym}|${tfKey}|${wlSection}|${tool}`;
+      const sig = `${sym}|${tfKey}|${wlSection}|${tool}|${rp.active}|${rp.playing}|${rp.clockTime}|${rp.status}`;
       if (sig === lastEmitSig) return;
       lastEmitSig = sig;
       try {
         window.parent?.postMessage({
-          type: 'btt2-pane-state', paneId: PANE_ID, symbol: sym, tfKey, tfLabel, wlSection, tool
+          type: 'btt2-pane-state', paneId: PANE_ID, symbol: sym, tfKey, tfLabel, wlSection, tool, replay: rp
         }, '*');
       } catch (_) {}
     }
@@ -208,21 +215,31 @@
 
     const selfApi = {
       paneId: PANE_ID,
-      getState: () => ({
-        paneId: PANE_ID,
-        symbol: (root.BTT2_APP || root.app)?.symbol || 'EURUSD',
-        tfKey: (root.BTT2_APP || root.app)?.tf?.key || '15m',
-        tfLabel: (root.BTT2_APP || root.app)?.tf?.label || (root.BTT2_APP || root.app)?.tf?.key || '15m',
-        wlSection: (root.BTT2_APP || root.app)?.wlSection || 'pairs',
-        tool: root.Interaction?.tool || 'cursor',
-        chartType: (root.BTT2_APP || root.app)?.chartType || 'candles',
-        magnet: root.BTT2Drawing?.state?.().magnet || 'off'
-      }),
+      getState: () => {
+        const a = (root.BTT2_APP || root.app);
+        return {
+          paneId: PANE_ID,
+          symbol: a?.symbol || 'EURUSD',
+          tfKey: a?.tf?.key || '15m',
+          tfLabel: a?.tf?.label || a?.tf?.key || '15m',
+          wlSection: a?.wlSection || 'pairs',
+          tool: root.Interaction?.tool || 'cursor',
+          chartType: a?.chartType || 'candles',
+          magnet: root.BTT2Drawing?.state?.().magnet || 'off',
+          replay: {
+            active: !!a?.replay?.active,
+            playing: !!a?.replay?.playing,
+            clockTime: a?.replay?.clockTime ?? null,
+            status: document.getElementById('replayStatus')?.textContent || (a?.replay?.active ? 'Replay active' : 'Live view')
+          }
+        };
+      },
       exec(cmd, arg) {
-        if (!(root.BTT2_APP || root.app)) return;
-        if (cmd === 'setTf') root.setSymbolTf?.((root.BTT2_APP || root.app).symbol, arg, { section: (root.BTT2_APP || root.app).wlSection, clockMode: 'isolated' });
-        else if (cmd === 'selectWlItem') root.setSymbolTf?.(arg.symbol, (root.BTT2_APP || root.app).tf?.key || '15m', { clockMode: 'isolated', section: arg.section });
-        else if (cmd === 'setSymbolTf') root.setSymbolTf?.(arg.symbol, arg.tfKey || (root.BTT2_APP || root.app).tf?.key || '15m', arg.opts || {});
+        const st = (root.BTT2_APP || root.app);
+        if (!st) return;
+        if (cmd === 'setTf') root.setSymbolTf?.(st.symbol, arg, { section: st.wlSection, clockMode: 'isolated' });
+        else if (cmd === 'selectWlItem') root.setSymbolTf?.(arg.symbol, st.tf?.key || '15m', { clockMode: 'isolated', section: arg.section });
+        else if (cmd === 'setSymbolTf') root.setSymbolTf?.(arg.symbol, arg.tfKey || st.tf?.key || '15m', arg.opts || {});
         else if (cmd === 'setTool') root.Interaction?.setTool?.(arg);
         else if (cmd === 'setCursor') root.CursorUI?.apply?.(arg);
         else if (cmd === 'setMagnet') root.BTT2Drawing?.setMagnet?.(arg);
@@ -239,15 +256,34 @@
         }
         else if (cmd === 'setChartType') root.applyChartType?.(arg);
         else if (cmd === 'resetView') root.BTT2UI?.resetView?.();
+        else if (cmd === 'replayStepFwd') document.getElementById('btnStepFwd')?.click();
+        else if (cmd === 'replayStepBack') document.getElementById('btnStepBack')?.click();
+        else if (cmd === 'replayPlayPause') document.getElementById('btnPlayPause')?.click();
+        else if (cmd === 'replayExit') root.exitReplay?.();
+        else if (cmd === 'replayPickOnChart') root.ReplayPicker?.start?.();
+        else if (cmd === 'replayPickDate') root.startReplayAt?.(arg);
+        else if (cmd === 'replaySpeed') {
+          const sel = document.getElementById('speedSel');
+          if (sel) { sel.value = String(arg); sel.dispatchEvent(new Event('change')); }
+        }
         else if (cmd === 'resize') {
           const area = document.getElementById('chartArea');
-          if (area && (root.BTT2_APP || root.app).chart) {
-            (root.BTT2_APP || root.app).chart.resize(area.clientWidth, area.clientHeight);
+          if (area && st?.chart) {
+            st.chart.resize(area.clientWidth, area.clientHeight);
             root.Renderer?.resize?.();
             root.Renderer?.render?.();
           }
         }
         setTimeout(emitStateToParent, 60);
+      },
+      getReplayBounds() {
+        const st = (root.BTT2_APP || root.app);
+        if (!st?.fullData?.length) return null;
+        const minDate = root.displayBarDate ? root.displayBarDate(st.fullData[0].time) : '';
+        const lockCtx = root.BtWeekLock?.activeContext?.();
+        const latest = lockCtx ? lockCtx.capEnd - 1 : ((st.renderedBars?.length ? st.renderedBars.at(-1) : st.fullData.at(-1))?.time);
+        const maxDate = root.displayBarDate && latest ? root.displayBarDate(latest) : '';
+        return { minDate, maxDate };
       },
       captureCanvas: captureOwnPaneCanvas
     };
@@ -271,12 +307,12 @@
   //  PARENT WORKSPACE MODE (Pane 1 + Optional Subpanes 2..5)
   // =========================================================================
   let state = {
-    count: 1,            // Always 1 by default unless previously kept, wait: start clean by default!
+    count: 1,
     activePane: 1,
     desktopVertical2: false,
     syncPair: false,
     syncCrosshair: true,
-    syncReplay: true
+    syncReplay: false   // Independent per split pane by default!
   };
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -284,8 +320,7 @@
       state.desktopVertical2 = !!saved.desktopVertical2;
       state.syncPair = !!saved.syncPair;
       state.syncCrosshair = saved.syncCrosshair !== false;
-      state.syncReplay = saved.syncReplay !== false;
-      // Keep default screen uncluttered (1 chart) on fresh open just as requested
+      state.syncReplay = !!saved.syncReplay;
       state.count = 1;
       state.activePane = 1;
     }
@@ -334,8 +369,6 @@
       #pane1Badge{position:absolute;top:8px;left:10px;z-index:22;pointer-events:none;font:700 11px/1.2 -apple-system,Segoe UI,Arial,sans-serif;padding:4px 8px;border-radius:5px;background:rgba(17,21,29,.72);color:#e2e8f0;border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(4px);letter-spacing:.02em}
       body:not(.theme-dark) #pane1Badge{background:rgba(255,255,255,.86);color:#131722;border-color:rgba(19,23,34,.14)}
 
-      #chartStage.split-on #chartArea.split-active-pane::after,
-      #chartStage.split-on .split-cell.split-active-pane::after{content:"";position:absolute;inset:0;pointer-events:none;border:2px solid var(--accent,#2962ff);z-index:30;box-sizing:border-box}
       #btnSplitAdd,#btnSplitSync{min-height:36px}
       @media(max-width:900px){
         #btnSplitAdd,#btnSplitSync,.split-cell .split-close{display:none!important}
@@ -431,13 +464,20 @@
 
   function getActivePaneState() {
     if (state.activePane === 1 || effectiveCount() <= 1) {
+      const a = (root.BTT2_APP || root.app);
       return {
         paneId: 1,
-        symbol: (root.BTT2_APP || root.app)?.symbol || 'EURUSD',
-        tfKey: (root.BTT2_APP || root.app)?.tf?.key || '15m',
-        tfLabel: (root.BTT2_APP || root.app)?.tf?.label || (root.BTT2_APP || root.app)?.tf?.key || '15m',
-        wlSection: (root.BTT2_APP || root.app)?.wlSection || 'pairs',
-        tool: root.Interaction?.tool || 'cursor'
+        symbol: a?.symbol || 'EURUSD',
+        tfKey: a?.tf?.key || '15m',
+        tfLabel: a?.tf?.label || a?.tf?.key || '15m',
+        wlSection: a?.wlSection || 'pairs',
+        tool: root.Interaction?.tool || 'cursor',
+        replay: {
+          active: !!a?.replay?.active,
+          playing: !!a?.replay?.playing,
+          clockTime: a?.replay?.clockTime ?? null,
+          status: a?.replay?.active ? (root._pane1ReplayStatus || 'Replay active') : 'Live view'
+        }
       };
     }
     const entry = subCells.get(state.activePane);
@@ -474,11 +514,34 @@
     document.querySelectorAll('#leftToolbar .draw-btn[data-tool]').forEach(b => {
       b.classList.toggle('active', b.dataset.tool === st.tool);
     });
+
+    // Sync Replay footer controls to the currently active split pane
+    const rp = st.replay || {};
+    const on = !!rp.active;
+    ['btnStepBack', 'btnPlayPause', 'btnStepFwd', 'btnExitReplay'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && effectiveCount() > 1) el.disabled = !on;
+    });
+    const statusEl = document.getElementById('replayStatus');
+    if (statusEl && state.activePane === 1) {
+      if (!(root.BTT2_APP || root.app)?.replay?.active) statusEl.textContent = 'Live view';
+      else if (root._pane1ReplayStatus) statusEl.textContent = root._pane1ReplayStatus;
+    } else if (statusEl && effectiveCount() > 1 && state.activePane > 1) {
+      statusEl.textContent = rp.status || (on ? 'Replay active' : 'Live view');
+    }
+    const playBtn = document.getElementById('btnPlayPause');
+    if (playBtn && effectiveCount() > 1 && root.BTT2UI?.icon) {
+      playBtn.innerHTML = root.BTT2UI.icon(rp.playing ? 'pause' : 'play');
+    }
   }
 
   function setActivePane(id) {
     const target = Math.max(1, Math.min(effectiveCount(), Number(id) || 1));
     if (state.activePane === target) { syncChromeToActivePane(); return; }
+    // Preserve Pane 1's exact replay status label when switching focus away
+    if (state.activePane === 1) {
+      root._pane1ReplayStatus = document.getElementById('replayStatus')?.textContent || 'Live view';
+    }
     // If user armed a drawing tool on previous pane (no draft started yet), seamlessly carry it to the tapped pane!
     const prevPane = state.activePane;
     let carriedTool = 'cursor';
@@ -512,6 +575,12 @@
       else if (cmd === 'deleteSelected') { if (root.Store?.selectedId != null) { root.Store.remove(root.Store.selectedId); root.Renderer?.render?.(); } }
       else if (cmd === 'setChartType') root.applyChartType?.(arg);
       else if (cmd === 'resetView') root.BTT2UI?.resetView?.();
+      else if (cmd === 'replayStepFwd') document.getElementById('btnStepFwd')?.click();
+      else if (cmd === 'replayStepBack') document.getElementById('btnStepBack')?.click();
+      else if (cmd === 'replayPlayPause') document.getElementById('btnPlayPause')?.click();
+      else if (cmd === 'replayExit') root.exitReplay?.();
+      else if (cmd === 'replayPickOnChart') root.ReplayPicker?.start?.();
+      else if (cmd === 'replayPickDate') root.startReplayAt?.(arg);
       return;
     }
     const entry = subCells.get(paneId);
@@ -697,6 +766,74 @@
         }
       }, true);
     });
+
+    // Route bottom Replay bar to whichever split pane is active (so Replay stays independent per box!)
+    const routeReplayBtn = (id, cmd) => {
+      const el = document.getElementById(id);
+      if (!el || el._replaySplitHooked) return;
+      el._replaySplitHooked = true;
+      el.addEventListener('click', (e) => {
+        if (effectiveCount() > 1 && state.activePane > 1 && !state.syncReplay) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          sendActive(cmd);
+        }
+      }, true);
+    };
+    routeReplayBtn('btnStepFwd', 'replayStepFwd');
+    routeReplayBtn('btnStepBack', 'replayStepBack');
+    routeReplayBtn('btnPlayPause', 'replayPlayPause');
+    routeReplayBtn('btnExitReplay', 'replayExit');
+
+    const pickOnChartBtn = document.getElementById('replayOnChart');
+    if (pickOnChartBtn && !pickOnChartBtn._replaySplitHooked) {
+      pickOnChartBtn._replaySplitHooked = true;
+      pickOnChartBtn.addEventListener('click', (e) => {
+        if (effectiveCount() > 1 && state.activePane > 1 && !state.syncReplay) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          document.getElementById('replayChoice').style.display = 'none';
+          sendActive('replayPickOnChart');
+        }
+      }, true);
+    }
+
+    const pickDateBtn = document.getElementById('replayByDate');
+    const dateInp = document.getElementById('replayDateInput');
+    if (pickDateBtn && dateInp && !pickDateBtn._replaySplitHooked) {
+      pickDateBtn._replaySplitHooked = true;
+      pickDateBtn.addEventListener('click', (e) => {
+        if (effectiveCount() > 1 && state.activePane > 1 && !state.syncReplay) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          document.getElementById('replayChoice').style.display = 'none';
+          const entry = subCells.get(state.activePane);
+          const bounds = entry?.iframe?.contentWindow?.BTT2SplitSelf?.getReplayBounds?.();
+          if (bounds?.minDate) dateInp.min = bounds.minDate;
+          if (bounds?.maxDate) dateInp.max = bounds.maxDate;
+          if (dateInp.showPicker) dateInp.showPicker(); else dateInp.click();
+        }
+      }, true);
+      dateInp.addEventListener('change', (e) => {
+        if (effectiveCount() > 1 && state.activePane > 1 && !state.syncReplay) {
+          e.stopImmediatePropagation();
+          const v = dateInp.value;
+          if (v) sendActive('replayPickDate', Math.floor(new Date(v + 'T00:00:00Z').getTime() / 1000));
+        }
+      }, true);
+    }
+
+    const speedEl = document.getElementById('speedSel');
+    if (speedEl && !speedEl._replaySplitHooked) {
+      speedEl._replaySplitHooked = true;
+      speedEl.addEventListener('change', (e) => {
+        const v = speedEl.value;
+        if (effectiveCount() > 1 && state.activePane > 1 && !state.syncReplay && !v.startsWith('tz:')) {
+          e.stopImmediatePropagation();
+          sendActive('replaySpeed', v);
+        }
+      }, true);
+    }
   }
 
   function buildParentDOM() {

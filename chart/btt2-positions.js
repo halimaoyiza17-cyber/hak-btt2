@@ -11,11 +11,22 @@
  const forexCurrencies=new Set(['USD','EUR','GBP','JPY','CHF','AUD','CAD','NZD','CNH','CNY','HKD','NOK','SEK','SGD','DKK','MXN','ZAR','TRY','PLN','HUF','CZK','ILS','THB','INR','RUB','BRL','KRW']);
  function measurement(s,symbol,outcome){
   const p={...defaults,...s.position},requested=['auto','pips','points'].includes(p.measurementUnit)?p.measurementUnit:'auto';
+  const dir=s.type==='short'?-1:1;
+  const I=root.BTT2Instruments;
+  if(I&&typeof I.specFor==='function'){
+   const sp=I.specFor(symbol||s.symbol||'');
+   const custom=positive(p.pipSize);
+   const pipSize=requested==='points'?null:(custom||(sp.pipSize!==1?sp.pipSize:sp.assetClass==='forex'||sp.assetClass==='metal'?sp.pipSize:null));
+   const divisor=pipSize||1;
+   return {unit:pipSize?'pips':sp.unit==='pts'?'pts':'points',pipSize,source:pipSize?(custom?'custom':sp.assetClass):sp.assetClass,
+    risk:dir*(s.entry-s.sl)/divisor,reward:dir*(s.tp-s.entry)/divisor,pnl:outcome?.pnl!=null?outcome.pnl/divisor:null,
+    note:''};
+  }
   const instrument=String(symbol||s.symbol||'').split('|').at(-1).split(':').at(-1).toUpperCase().trim().replace('/','');
   const forex=instrument.length===6&&instrument.slice(0,3)!==instrument.slice(3)&&forexCurrencies.has(instrument.slice(0,3))&&forexCurrencies.has(instrument.slice(3));
   const custom=positive(p.pipSize),resolved=custom||(forex?(instrument.endsWith('JPY') ? .01 : .0001):null);
   const pipSize=requested==='points'?null:resolved;
-  const dir=s.type==='short'?-1:1,divisor=pipSize||1;
+  const divisor=pipSize||1;
   return {unit:pipSize?'pips':'points',pipSize,source:pipSize?(custom?'custom':'forex'):'points',
    risk:dir*(s.entry-s.sl)/divisor,reward:dir*(s.tp-s.entry)/divisor,pnl:outcome?.pnl!=null?outcome.pnl/divisor:null,
    note:!pipSize&&requested==='pips'?'Pip size is undefined for this instrument; showing price points. Enter a custom pip size.':''};
@@ -54,44 +65,47 @@
  // pointValue is quote-currency value per 1.0 price move per quantity unit.
  function statistics(s,bars,evaluator,symbol){
   const p={...defaults,...s.position},dir=s.type==='short'?-1:1;
-  p.quoteCurrency=String(p.quoteCurrency||'').toUpperCase().trim();
-  p.accountCurrency=String(p.accountCurrency||'').toUpperCase().trim();
+  const I=root.BTT2Instruments, sym=symbol||s.symbol||'';
+  const sp=I&&typeof I.specFor==='function'?I.specFor(sym):null;
+  p.quoteCurrency=String(p.quoteCurrency||sp?.quoteCurrency||'USD').toUpperCase().trim();
+  p.accountCurrency=String(p.accountCurrency||'USD').toUpperCase().trim();
   p.riskMode=['manual','amount','percent'].includes(p.riskMode)?p.riskMode:'manual';
   const risk=dir*(s.entry-s.sl),reward=dir*(s.tp-s.entry);
   const missing=[],warnings=[];
-  const pv=positive(p.pointValue),step=positive(p.lotSize),account=positive(p.accountSize),lev=positive(p.leverage);
-  const currenciesKnown=!!p.quoteCurrency&&!!p.accountCurrency;
-  const sameCurrency=currenciesKnown&&p.quoteCurrency===p.accountCurrency;
+  let pv=positive(p.pointValue),step=positive(p.lotSize)||sp?.lotStep||null,account=positive(p.accountSize),lev=positive(p.leverage);
+  let rate=1;
+  if(!pv&&sp){
+   pv=sp.pointValueQuote;
+   if(p.accountCurrency==='USD'&&sp.quoteCurrency&&sp.quoteCurrency!=='USD'&&I?.usdRateFor){
+    rate=I.usdRateFor(sp.quoteCurrency,sym,s.entry);
+   }
+  }
+  const effectivePv=pv?(pv*rate):null;
   let quantity=positive(p.quantity),requestedRisk=null;
   const validLevels=[s.entry,s.tp,s.sl,risk,reward].every(Number.isFinite)&&risk>0&&reward>0;
   if(!validLevels)warnings.push('Invalid price levels');
   if(p.riskMode!=='manual'){
-   if(!pv)missing.push('pointValue');
-   if(!p.quoteCurrency)missing.push('quoteCurrency');
-   if(!p.accountCurrency)missing.push('accountCurrency');
-   if(currenciesKnown&&!sameCurrency)warnings.push('Account and quote currencies differ; conversion is unavailable');
+   if(!effectivePv)missing.push('pointValue');
    if(p.riskMode==='percent'&&!account)missing.push('accountSize');
    const amount=positive(p.riskAmount);if(!amount)missing.push('riskAmount');
    requestedRisk=p.riskMode==='percent'&&account&&amount?account*amount/100:p.riskMode==='amount'?amount:null;
-   quantity=validLevels&&pv&&sameCurrency&&requestedRisk?requestedRisk/(risk*pv):null;
+   quantity=validLevels&&effectivePv&&requestedRisk?requestedRisk/(risk*effectivePv):null;
    if(quantity!=null&&!Number.isFinite(quantity)){quantity=null;warnings.push('Sizing exceeds the supported numeric range');}
    if(quantity&&step)quantity=Math.floor((quantity+step*1e-9)/step)*step;
    if(quantity===0){quantity=null;warnings.push('Risk budget is smaller than one quantity step');}
   }
-  if(quantity&&!pv)missing.push('pointValue');
-  if(quantity&&pv&&!p.quoteCurrency)missing.push('quoteCurrency');
-  const monetary=validLevels&&quantity&&pv&&p.quoteCurrency;
+  const monetary=validLevels&&quantity&&effectivePv;
   const outcome=evaluator?evaluator(s,bars||[]):null;
   const distance=measurement(s,symbol,outcome);
   if(distance.note)warnings.push(distance.note);
-  const riskMoney=monetary&&risk>0?risk*quantity*pv:null;
-  const rewardMoney=monetary&&reward>0?reward*quantity*pv:null;
-  const pnlMoney=monetary&&outcome?.pnl!=null?outcome.pnl*quantity*pv:null;
-  const notional=monetary?Math.abs(s.entry)*quantity*pv:null;
+  const riskMoney=monetary&&risk>0?risk*quantity*effectivePv:null;
+  const rewardMoney=monetary&&reward>0?reward*quantity*effectivePv:null;
+  const pnlMoney=monetary&&outcome?.pnl!=null?outcome.pnl*quantity*effectivePv:null;
+  const notional=monetary?Math.abs(s.entry)*quantity*effectivePv:null;
   return {risk,reward,rr:risk>0?reward/risk:null,quantity,requestedRisk,riskMoney,rewardMoney,pnlMoney,
    measurement:distance,riskPips:distance.pipSize?distance.risk:null,rewardPips:distance.pipSize?distance.reward:null,pnlPips:distance.pipSize?distance.pnl:null,
-   notional,margin:lev&&notional!=null?notional/lev:null,currency:p.quoteCurrency||null,
-   riskPercent:account&&sameCurrency&&riskMoney!=null?riskMoney/account*100:null,
+   notional,margin:lev&&notional!=null?notional/lev:null,currency:p.accountCurrency||'USD',
+   riskPercent:account&&riskMoney!=null?riskMoney/account*100:null,
    missing:[...new Set(missing)],warnings,outcome};
  }
  const api={defaults,fields:Object.keys(defaults),normalize,statistics,containingTime,measurement};

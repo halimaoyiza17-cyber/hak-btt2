@@ -322,6 +322,7 @@
 
 <script src="btt-time.js?v=20261210-weekdays"></script>
 <script src="position-tools.js?v=20261222"></script>
+<script src="btt2-instruments.js?v=1"></script>
 <script src="list-order.js?v=20261024"></script>
 <script src="confirmed-ranges.js?v=original-20261018"></script>
 <script>
@@ -450,11 +451,14 @@ const app = {
 };
 
 function pricePrecisionForSymbol(symbol) {
+  if (typeof BTT2Instruments !== "undefined" && BTT2Instruments.precisionFor) {
+    return BTT2Instruments.precisionFor(symbol);
+  }
   const s = String(symbol || "").toUpperCase();
   if (s.includes("JPY")) return 3;
   if (s.includes("XAG")) return 3;
   if (s.includes("XAU")) return 2;
-  if (/(USOIL|UKOIL|WTI|BRENT)/.test(s)) return 3;
+  if (/(USOIL|UKOIL|WTI|BRENT)/.test(s)) return 2;
   if (/(BTC|ETH|CRYPTO|INDEX|VOLATILITY|JUMP|BOOM|CRASH)/.test(s)) return 2;
   if (/^[A-Z]{6}$/.test(s)) return 5;
   return 2;
@@ -5583,9 +5587,11 @@ function firstAvailableChart(files) {
 }
 </script>
 <script src="btt2-drawings.js?v=6"></script>
-<script src="btt2-positions.js?v=6"></script>
-<script src="btt2-workspace.js?v=8"></script>
-<script src="btt2-phone.js?v=6"></script>
+<script src="btt2-positions.js?v=7"></script>
+<script src="btt2-workspace.js?v=9"></script>
+<script src="btt2-phone.js?v=7"></script>
+<script src="btt2-challenge.js?v=1"></script>
+<script src="btt2-split.js?v=1"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}

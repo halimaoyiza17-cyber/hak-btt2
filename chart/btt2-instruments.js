@@ -1,0 +1,197 @@
+/* BTT 2 Instrument Specs & Live USD P&L / Pip Calculator across all 48 pairs. */
+(function (root) {
+  'use strict';
+
+  const FOREX_CCY = new Set([
+    'USD','EUR','GBP','JPY','CHF','AUD','CAD','NZD','CNH','CNY','HKD',
+    'NOK','SEK','SGD','DKK','MXN','ZAR','TRY','PLN','HUF','CZK','ILS','THB','INR','RUB','BRL','KRW'
+  ]);
+
+  // Fallback USD conversion rates when a cross rate CSV has not been opened yet.
+  const FALLBACK_USD_PER_UNIT = {
+    USD: 1, EUR: 1.12, GBP: 1.34, AUD: 0.69, NZD: 0.56,
+    JPY: 1 / 157.9, CHF: 1 / 0.82, CAD: 1 / 1.41
+  };
+
+  // Explicit Deriv MT5 / cTrader synthetic index specs (Contract Size = 1, USD per 1.0 price point = 1 * lot).
+  const DERIV_SPECS = {
+    JUMP_10_INDEX:           { prec: 2, tick: 0.01,  minLot: 0.01,  step: 0.01 },
+    JUMP_25_INDEX:           { prec: 2, tick: 0.01,  minLot: 0.01,  step: 0.01 },
+    JUMP_50_INDEX:           { prec: 2, tick: 0.01,  minLot: 0.01,  step: 0.01 },
+    JUMP_75_INDEX:           { prec: 2, tick: 0.01,  minLot: 0.01,  step: 0.01 },
+    VOLATILITY_10_INDEX:     { prec: 3, tick: 0.001, minLot: 0.50,  step: 0.01 },
+    VOLATILITY_10_1S_INDEX:  { prec: 2, tick: 0.01,  minLot: 0.50,  step: 0.01 },
+    VOLATILITY_15_1S_INDEX:  { prec: 3, tick: 0.001, minLot: 0.20,  step: 0.01 },
+    VOLATILITY_25_INDEX:     { prec: 3, tick: 0.001, minLot: 0.50,  step: 0.01 },
+    VOLATILITY_25_1S_INDEX:  { prec: 2, tick: 0.01,  minLot: 0.005, step: 0.001 },
+    VOLATILITY_30_1S_INDEX:  { prec: 3, tick: 0.001, minLot: 0.20,  step: 0.01 },
+    VOLATILITY_50_INDEX:     { prec: 4, tick: 0.0001,minLot: 4.00,  step: 0.01 },
+    VOLATILITY_50_1S_INDEX:  { prec: 2, tick: 0.01,  minLot: 0.005, step: 0.001 },
+    VOLATILITY_75_INDEX:     { prec: 2, tick: 0.01,  minLot: 0.001, step: 0.001 },
+    VOLATILITY_75_1S_INDEX:  { prec: 2, tick: 0.01,  minLot: 0.05,  step: 0.001 },
+    VOLATILITY_90_1S_INDEX:  { prec: 3, tick: 0.001, minLot: 0.20,  step: 0.01 },
+    VOLATILITY_100_INDEX:    { prec: 2, tick: 0.01,  minLot: 0.50,  step: 0.01 },
+    VOLATILITY_100_1S_INDEX: { prec: 2, tick: 0.01,  minLot: 1.00,  step: 0.01 }
+  };
+
+  function cleanSymbol(raw) {
+    return String(raw || '').split('|').at(-1).split(':').at(-1).toUpperCase().trim().replace('/', '');
+  }
+
+  function precisionFor(symbol) {
+    const s = cleanSymbol(symbol);
+    if (DERIV_SPECS[s]) return DERIV_SPECS[s].prec;
+    if (s.includes('JPY')) return 3;
+    if (s.includes('XAG')) return 3;
+    if (s.includes('XAU')) return 2;
+    if (/(USOIL|UKOIL|WTI|BRENT)/.test(s)) return 2;
+    if (/^(BTC|ETH|BNB|SOL)/.test(s) || /(BTCUSD|ETHUSDT|BNBUSDT)/.test(s)) return 2;
+    if (/^[A-Z]{6}$/.test(s) && FOREX_CCY.has(s.slice(0, 3)) && FOREX_CCY.has(s.slice(3))) return 5;
+    return 2;
+  }
+
+  function specFor(symbol) {
+    const s = cleanSymbol(symbol);
+    if (DERIV_SPECS[s]) {
+      const d = DERIV_SPECS[s];
+      return {
+        symbol: s,
+        assetClass: 'synthetic',
+        precision: d.prec,
+        tickSize: d.tick,
+        pipSize: 1,
+        unit: 'pts',
+        contractSize: 1,
+        minLot: d.minLot,
+        lotStep: d.step,
+        defaultLot: Math.max(0.01, d.minLot),
+        quoteCurrency: 'USD',
+        pointValueQuote: 1
+      };
+    }
+    if (s === 'XAUUSD') {
+      return {
+        symbol: s, assetClass: 'metal', precision: 2, tickSize: 0.01,
+        pipSize: 0.1, unit: 'pips', contractSize: 100, minLot: 0.01, lotStep: 0.01,
+        defaultLot: 0.01, quoteCurrency: 'USD', pointValueQuote: 100
+      };
+    }
+    if (s === 'XAGUSD') {
+      return {
+        symbol: s, assetClass: 'metal', precision: 3, tickSize: 0.001,
+        pipSize: 0.01, unit: 'pips', contractSize: 5000, minLot: 0.01, lotStep: 0.01,
+        defaultLot: 0.01, quoteCurrency: 'USD', pointValueQuote: 5000
+      };
+    }
+    if (/(USOIL|UKOIL|WTI|BRENT)/.test(s)) {
+      // CSV prices are scaled x100 (e.g. 8569.15 for $85.69/bbl); 10 units/lot => 0.01 lot = $0.10 per 1.00 move ($10 per $1/bbl move).
+      return {
+        symbol: s, assetClass: 'oil', precision: 2, tickSize: 0.01,
+        pipSize: 1, unit: 'pts', contractSize: 10, minLot: 0.01, lotStep: 0.01,
+        defaultLot: 0.01, quoteCurrency: 'USD', pointValueQuote: 10
+      };
+    }
+    if (/^(BTC|ETH|BNB|SOL)/.test(s)) {
+      return {
+        symbol: s, assetClass: 'crypto', precision: 2, tickSize: 0.01,
+        pipSize: 1, unit: 'pts', contractSize: 1, minLot: 0.01, lotStep: 0.01,
+        defaultLot: 0.01, quoteCurrency: 'USD', pointValueQuote: 1
+      };
+    }
+    if (s.length === 6 && FOREX_CCY.has(s.slice(0, 3)) && FOREX_CCY.has(s.slice(3))) {
+      const quote = s.slice(3);
+      const isJpy = quote === 'JPY';
+      return {
+        symbol: s, assetClass: 'forex', precision: isJpy ? 3 : 5, tickSize: isJpy ? 0.001 : 0.00001,
+        pipSize: isJpy ? 0.01 : 0.0001, unit: 'pips', contractSize: 100000,
+        minLot: 0.01, lotStep: 0.01, defaultLot: 0.01,
+        quoteCurrency: quote, pointValueQuote: 100000
+      };
+    }
+    return {
+      symbol: s, assetClass: 'other', precision: 2, tickSize: 0.01,
+      pipSize: 1, unit: 'pts', contractSize: 1, minLot: 0.01, lotStep: 0.01,
+      defaultLot: 0.01, quoteCurrency: 'USD', pointValueQuote: 1
+    };
+  }
+
+  function latestCachedClose(pair) {
+    try {
+      const cache = root.app?.cache;
+      if (!cache) return null;
+      for (const tf of ['1d', '4h', '1h', '15m', '30m']) {
+        const rows = cache[pair + '_' + tf];
+        if (Array.isArray(rows) && rows.length) {
+          const c = rows[rows.length - 1]?.close;
+          if (Number.isFinite(c) && c > 0) return c;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /** Return value of 1 unit of quoteCurrency in USD, using live chart price when quoting that same pair. */
+  function usdRateFor(quoteCurrency, symbol, refPrice) {
+    const q = String(quoteCurrency || 'USD').toUpperCase().trim();
+    if (!q || q === 'USD' || q === 'USDT') return 1;
+    const sym = cleanSymbol(symbol);
+    if (sym === 'USD' + q && Number.isFinite(refPrice) && refPrice > 0) return 1 / refPrice;
+    if (sym === q + 'USD' && Number.isFinite(refPrice) && refPrice > 0) return refPrice;
+    const direct = latestCachedClose(q + 'USD');
+    if (direct) return direct;
+    const inv = latestCachedClose('USD' + q);
+    if (inv) return 1 / inv;
+    return FALLBACK_USD_PER_UNIT[q] || 1;
+  }
+
+  function roundStep(val, step) {
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    const s = step > 0 ? step : 0.01;
+    const decimals = Math.max(0, Math.round(-Math.log10(s)));
+    const stepped = Math.floor((val + s * 1e-9) / s) * s;
+    return Number(stepped.toFixed(decimals));
+  }
+
+  /** Compute exact USD per lot, exact lot from riskUsd, and USD P&L for any of the 48 pairs. */
+  function calcPosition(symbol, entry, sl, tp, side, opts) {
+    const sp = specFor(symbol);
+    const dir = side === 'short' ? -1 : 1;
+    const riskDist = dir * (entry - sl);
+    const rewardDist = dir * (tp - entry);
+    const rate = usdRateFor(sp.quoteCurrency, sp.symbol, entry);
+    const usdPerPricePerLot = sp.pointValueQuote * rate;
+    const usdPerPipPerLot = usdPerPricePerLot * sp.pipSize;
+
+    const minUserLot = Math.max(0.01, sp.minLot);
+    let lot;
+    if (opts && Number(opts.lot) > 0) {
+      lot = roundStep(Math.max(sp.minLot, Number(opts.lot)), sp.lotStep);
+    } else if (opts && Number(opts.riskUsd) > 0 && riskDist > 0 && usdPerPricePerLot > 0) {
+      const rawLot = Number(opts.riskUsd) / (riskDist * usdPerPricePerLot);
+      lot = Math.max(minUserLot, roundStep(rawLot, sp.lotStep));
+    } else {
+      lot = minUserLot;
+    }
+
+    const riskUsd = riskDist > 0 ? riskDist * lot * usdPerPricePerLot : 0;
+    const rewardUsd = rewardDist > 0 ? rewardDist * lot * usdPerPricePerLot : 0;
+    return {
+      spec: sp,
+      lot,
+      usdRate: rate,
+      usdPerPipPerLot,
+      riskPips: riskDist / sp.pipSize,
+      rewardPips: rewardDist / sp.pipSize,
+      riskUsd,
+      rewardUsd,
+      rr: riskDist > 0 ? rewardDist / riskDist : null,
+      pnlUsd(priceMove) {
+        return Number.isFinite(priceMove) ? priceMove * lot * usdPerPricePerLot : null;
+      }
+    };
+  }
+
+  const api = { DERIV_SPECS, cleanSymbol, precisionFor, specFor, usdRateFor, roundStep, calcPosition };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.BTT2Instruments = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

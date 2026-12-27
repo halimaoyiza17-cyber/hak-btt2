@@ -2950,7 +2950,7 @@ const OfflineData = {
     return s;
   },
   setOfflineMode(on) {
-    const s = this.save({ activeOfflineMode: !!on });
+    const s = this.save({ activeOfflineMode: !!on, userSetOfflineMode: true });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
     return s;
   },
@@ -3098,6 +3098,9 @@ const OfflineData = {
   async seedFromBundled() {
     if (!IS_CAPACITOR_NATIVE) return false;
     const st = this.state();
+    if (st.bundledSeeded && st.activeOfflineMode && !st.userSetOfflineMode) {
+      this.save({ activeOfflineMode: false });
+    }
     if (Number(st.count) > 0 && st.stamps && Object.keys(st.stamps).length > 0) return false;
     try {
       const idxTxt = await fetchBundledDataText("../data/index.json");
@@ -3115,7 +3118,7 @@ const OfflineData = {
         stamps,
         count: list.length,
         total: list.length,
-        activeOfflineMode: true,
+        activeOfflineMode: false,
         bundledSeeded: true,
       });
       try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: next })); } catch (_) {}
@@ -3146,7 +3149,12 @@ const OfflineData = {
       const updated = (res?.tailed || 0) + (res?.full || 0);
       if (updated > 0) {
         try { window.BTT2UI?.toast?.(`Offline data auto-updated (${updated} files) ✓`); } catch (_) {}
-        try { if (typeof refreshDataInPlace === "function") refreshDataInPlace(); } catch (_) {}
+        try {
+          app.cache = {}; app.cacheFull = {}; app.inflight = {};
+          if (typeof setSymbolTf === "function" && app.symbol && app.tf?.key) {
+            await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated" });
+          }
+        } catch (_) {}
       }
       return updated > 0;
     } catch (_) {
@@ -3368,6 +3376,28 @@ async function loadCsv(symbol, tfKey, opts) {
         LOG("Loaded", fetchUrl, "→", rows.length, "bars, last close", rows[rows.length-1].close);
         return rows;
       } catch (e) { if (e.name === "TimeoutError" || e.name === "AbortError") throw e; lastErr = e.message; LOG("load fail", url, e.message); }
+    }
+    if (!offlineFirst) {
+      for (const url of candidates) {
+        try {
+          const cachedRes = await OfflineData.matchCached(url);
+          if (cachedRes && cachedRes.ok) {
+            const rows = parseCsvText(await cachedRes.text(), url);
+            if (rows.length && Number.isFinite(rows[0].close)) {
+              if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
+              return rows;
+            }
+          }
+          const bTxt = await fetchBundledDataText(url);
+          if (bTxt) {
+            const rows = parseCsvText(bTxt, url);
+            if (rows.length && Number.isFinite(rows[0].close)) {
+              if (generation === (app.dataGeneration || 0)) { app.cache[key] = rows; app.cacheFull[key] = true; }
+              return rows;
+            }
+          }
+        } catch (_) {}
+      }
     }
     throw new Error("No CSV for " + symbol + " " + tfKey + (lastErr ? " (" + lastErr + ")" : ""));
   })();
@@ -5689,32 +5719,30 @@ if ("serviceWorker" in navigator) {
       _swReg = reg;
       reg.update().catch(() => {});
     }).catch(() => {});
-    setTimeout(() => checkDesktopChartUpdate(false), 1800);
-    setTimeout(() => checkDesktopChartUpdate(false), 5500);
-    setTimeout(() => OfflineData?.autoSyncInBackground?.(), 3500);
-    if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
-      setInterval(() => checkDesktopChartUpdate(true), 60000);
-    }
-  });
-  window.addEventListener("online", () => {
-    setTimeout(() => OfflineData?.autoSyncInBackground?.(), 1500);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       _swReg?.update?.().catch(() => {});
-      checkDesktopChartUpdate(false);
-      OfflineData?.autoSyncInBackground?.();
-    }
-  });
-} else {
-  window.addEventListener("load", () => {
-    setTimeout(() => checkDesktopChartUpdate(false), 1800);
-    setTimeout(() => checkDesktopChartUpdate(false), 5500);
-    if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
-      setInterval(() => checkDesktopChartUpdate(true), 60000);
     }
   });
 }
+window.addEventListener("load", () => {
+  setTimeout(() => checkDesktopChartUpdate(false), 1800);
+  setTimeout(() => checkDesktopChartUpdate(false), 5500);
+  setTimeout(() => OfflineData?.autoSyncInBackground?.(), 3500);
+  if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+    setInterval(() => checkDesktopChartUpdate(true), 60000);
+  }
+});
+window.addEventListener("online", () => {
+  setTimeout(() => OfflineData?.autoSyncInBackground?.(), 1500);
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    checkDesktopChartUpdate(false);
+    OfflineData?.autoSyncInBackground?.();
+  }
+});
 </script>
 <!-- Phone controls are integrated into the responsive BTT 2 workspace. -->
 </body>

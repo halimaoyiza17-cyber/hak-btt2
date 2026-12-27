@@ -252,6 +252,7 @@
     <div id="leftToolbar">
       <div class="cursor-picker"><button class="draw-btn active" data-tool="cursor" title="Cursor / Select (Esc)">✙</button><button id="cursorArrow" aria-label="Choose cursor" aria-expanded="false">▾</button><div id="cursorMenu" hidden><button data-cursor="cross">✙ Cross</button><button data-cursor="dot">• Dot</button></div></div>
       <button class="draw-btn" data-tool="trend" title="Trend Line">╱</button>
+      <button class="draw-btn" data-tool="arrow" title="Arrow">↗</button>
       <button class="draw-btn" data-tool="hline" title="Horizontal Line">―</button>
       <button class="draw-btn" data-tool="hray" title="Horizontal Ray">→</button>
       <button class="draw-btn" data-tool="vline" title="Vertical Line">│</button>
@@ -1794,7 +1795,7 @@ const Renderer = {
     ctx.lineWidth = lw;
     ctx.setLineDash(s.lineStyle === "dashed" ? [8,5] : s.lineStyle === "dotted" ? [2,4] : []);
 
-    if (s.type === "trend") {
+    if (s.type === "trend" || s.type === "arrow") {
       const a = Coords.pointToScreen(s.points[0]);
       const b = Coords.pointToScreen(s.points[1]);
       if (a.x == null || a.y == null || b.x == null || b.y == null) { ctx.restore(); return; }
@@ -1986,7 +1987,7 @@ const Renderer = {
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = "#2962ff";
     ctx.lineWidth = 1.5;
-    if ((draft.type === "trend" || draft.type === "fib") && draft.preview) {
+    if ((draft.type === "trend" || draft.type === "arrow" || draft.type === "fib") && draft.preview) {
       const a = Coords.pointToScreen(draft.points[0]);
       const b = Coords.pointToScreen(draft.preview);
       if (a.x != null && a.y != null && b.x != null && b.y != null) {
@@ -1998,6 +1999,16 @@ const Renderer = {
           });
         } else {
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (draft.type === "arrow" && Math.hypot(b.x - a.x, b.y - a.y) > 4) {
+            const ang = Math.atan2(b.y - a.y, b.x - a.x), hl = 10;
+            ctx.setLineDash([]);
+            ctx.fillStyle = "#2962ff";
+            ctx.beginPath();
+            ctx.moveTo(b.x, b.y);
+            ctx.lineTo(b.x - hl * Math.cos(ang - 0.42), b.y - hl * Math.sin(ang - 0.42));
+            ctx.lineTo(b.x - hl * Math.cos(ang + 0.42), b.y - hl * Math.sin(ang + 0.42));
+            ctx.closePath(); ctx.fill();
+          }
         }
       }
     } else if (draft.type === "rect") {
@@ -2032,7 +2043,7 @@ const Renderer = {
     if (s.type === "hline") { const y = Coords.priceToY(s.points[0].price); return y == null ? null : { left:8,right:Math.max(24, pr),top:y,bottom:y }; }
     if (s.type === "vline") { const x = Coords.timeToX(s.points[0].time); return x == null ? null : { left:x,right:x,top:8,bottom:canvas.clientHeight-28 }; }
     if (s.type === "hray") { const p=Coords.pointToScreen(s.points[0]); return p.x==null||p.y==null?null:{left:p.x,right:Math.max(p.x+16, pr),top:p.y,bottom:p.y}; }
-    if (["trend","rect","fib"].includes(s.type)) { const a=Coords.pointToScreen(s.points[0]),b=Coords.pointToScreen(s.points[1]); if([a.x,a.y,b.x,b.y].some(v=>v==null))return null; return {left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}; }
+    if (["trend","arrow","rect","fib"].includes(s.type)) { const a=Coords.pointToScreen(s.points[0]),b=Coords.pointToScreen(s.points[1]); if([a.x,a.y,b.x,b.y].some(v=>v==null))return null; return {left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}; }
     if (s.type === "long" || s.type === "short") { const x0=Coords.positionXAtTime(s.points[0].time),x1=Coords.positionXAtTime(s.endTime),ys=[s.entry,s.tp,s.sl].map(Coords.priceToY.bind(Coords)); if(x0==null||x1==null||ys.some(v=>v==null))return null; return {left:Math.min(x0,x1),right:Math.max(x0,x1),top:Math.min(...ys),bottom:Math.max(...ys)}; }
     return null;
   },
@@ -2100,7 +2111,7 @@ function hexRgba(hex, a = 1) {
 const HitTest = {
   handles(s) {
     const out = [];
-    if (s.type === "trend") {
+    if (s.type === "trend" || s.type === "arrow") {
       const a = Coords.pointToScreen(s.points[0]);
       const b = Coords.pointToScreen(s.points[1]);
       out.push({ name: "p0", x: a.x, y: a.y });
@@ -2165,7 +2176,7 @@ const HitTest = {
   },
 
   body(s, sx, sy, R) {
-    if (s.type === "trend") {
+    if (s.type === "trend" || s.type === "arrow") {
       const a = Coords.pointToScreen(s.points[0]);
       const b = Coords.pointToScreen(s.points[1]);
       if ([a.x, a.y, b.x, b.y].some(v => v == null)) return false;
@@ -2399,7 +2410,7 @@ const Interaction = {
       this.setTool("cursor");
       e.preventDefault(); e.stopPropagation(); return;
     }
-    if (this.tool === "trend" || this.tool === "fib") {
+    if (this.tool === "trend" || this.tool === "arrow" || this.tool === "fib") {
       if (!this.draft) {
         this.draft = { type: this.tool, points: [{ time, price }] };
         this.mode = "drawing";
@@ -2467,7 +2478,7 @@ const Interaction = {
     // Draft preview
     if (this.draft && this.mode === "drawing") {
       if (pt.time != null && pt.price != null) {
-        if (this.draft.type === "trend" || this.draft.type === "fib") this.draft.preview = { time: pt.time, price: pt.price };
+        if (this.draft.type === "trend" || this.draft.type === "arrow" || this.draft.type === "fib") this.draft.preview = { time: pt.time, price: pt.price };
         else if (this.draft.type === "rect" && this.draft.dragging) {
           this.draft.points[1] = { time: pt.time, price: pt.price };
         }
@@ -2479,7 +2490,7 @@ const Interaction = {
 
   _dragHandle(s, handle, pt) {
     const { time, price } = pt;
-    if (s.type === "trend") {
+    if (s.type === "trend" || s.type === "arrow") {
       if (s.straight) {
         // Horizontal lock: only time moves, both ends keep same price
         const p = handle === "p0" ? (s.points[1]?.price ?? price) : (s.points[0]?.price ?? price);
@@ -2530,7 +2541,7 @@ const Interaction = {
   },
 
   _dragBody(s, snap, dT, dP) {
-    if (s.type === "trend" || s.type === "rect" || s.type === "fib") {
+    if (s.type === "trend" || s.type === "arrow" || s.type === "rect" || s.type === "fib") {
       s.points[0] = { time: snap.points[0].time + dT, price: snap.points[0].price + dP };
       s.points[1] = { time: snap.points[1].time + dT, price: snap.points[1].price + dP };
     } else if (s.type === "hline") {
@@ -2754,7 +2765,7 @@ function openStylePanel(s, expand=false) {
   if(mobile)panel.classList.add('mobile-expanded','mobile-style');
   const fill = s.type === "rect" ? `<label>Fill <input type="color" id="sFill" value="${esc(s.style?.fillColor || s.style?.color || '#2962ff')}"></label><label>Fill opacity <input type="number" id="sFillOp" value="${s.style?.fillOpacity ?? .12}" min="0" max="1" step=".05"></label><label><input type="checkbox" id="sMidline" ${s.midline?"checked":""}> Midline (50/50)</label>` : "";
   const pos = ['long','short'].includes(s.type) ? `<fieldset><legend>Position</legend><label>Entry price <input id="pEntry" type="number" step="any" value="${s.entry}"></label><label>Target price <input id="pTarget" type="number" step="any" value="${s.tp}"></label><label>Stop price <input id="pStop" type="number" step="any" value="${s.sl}"></label><label>Quantity (optional) <input id="pQty" type="number" min="0" step="any" value="${s.position?.quantity||0}"></label><label>Value per price unit <input id="pValue" type="number" min="0" step="any" value="${s.position?.pointValue||1}"></label><small>Value = price change × quantity × value per price unit, in the instrument's quote currency. No currency conversion or fees.</small><label><input id="pCompact" type="checkbox" ${s.position?.compact!==false?'checked':''}> Compact statistics</label><small>Statistics show only while this position is selected.</small><div id="pError" role="status" style="color:#c94343"></div></fieldset>` : '';
-  const straight = s.type === "trend" ? `<label><input type="checkbox" id="sStraight" ${s.straight?"checked":""}> Straight horizontal</label>` : "";
+  const straight = (s.type === "trend" || s.type === "arrow") ? `<label><input type="checkbox" id="sStraight" ${s.straight?"checked":""}> Straight horizontal</label>` : "";
   panel.innerHTML=`<div class="popup-title"><span>${esc(s.type)} #${s.id}</span><button type="button" id="sClose" aria-label="Close">×</button></div><div class="popup-scroll">
     <label>Line color <input type="color" id="sColor" value="${esc(s.style?.color || '#2962ff')}"></label>
     <label>Width <input type="number" id="sWidth" value="${s.style?.width || 2}" min="1" max="8"></label>
@@ -3082,7 +3093,7 @@ const OfflineData = {
     await Promise.all(Array.from({ length: 4 }, worker));
     const savedCount = list.reduce((n, f) => n + (stamps[f] ? 1 : 0), 0) || (total - failed);
     if (savedCount <= 0) throw new Error("No files could be downloaded. Check your internet connection.");
-    const st = this.save({ downloadedAt: Date.now(), stamps, count: savedCount, total, activeOfflineMode: true });
+    const st = this.save({ downloadedAt: Date.now(), stamps, count: savedCount, total, activeOfflineMode: !!this.state().activeOfflineMode });
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: st })); } catch (_) {}
     return { ...st, failed, skipped, tailed, full };
   },
@@ -5571,9 +5582,9 @@ function firstAvailableChart(files) {
   return null;
 }
 </script>
-<script src="btt2-drawings.js?v=5"></script>
+<script src="btt2-drawings.js?v=6"></script>
 <script src="btt2-positions.js?v=6"></script>
-<script src="btt2-workspace.js?v=7"></script>
+<script src="btt2-workspace.js?v=8"></script>
 <script src="btt2-phone.js?v=6"></script>
 <script>
 (async function boot() {

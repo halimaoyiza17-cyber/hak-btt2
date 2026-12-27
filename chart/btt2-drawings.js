@@ -237,10 +237,10 @@
   function constrained(x,y) {
     if(!currentPointer?.shiftKey)return {x,y};
     let anchor=null;
-    if(Interaction.draft?.type==='trend')anchor=Interaction.draft.points[0];
+    if(['trend','arrow'].includes(Interaction.draft?.type))anchor=Interaction.draft.points[0];
     else if(Interaction.drag?.kind==='handle'){
       const s=Store.get(Interaction.drag.id);
-      if(s?.type==='trend')anchor=s.points[Interaction.drag.handle==='p0'?1:0];
+      if(['trend','arrow'].includes(s?.type))anchor=s.points[Interaction.drag.handle==='p0'?1:0];
     }
     if(!anchor)return {x,y};
     const p=Coords.pointToScreen(anchor);if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return{x,y};
@@ -311,7 +311,7 @@
   }
   HitTest.body=function(s,x,y,radius){
     if(!visible(s))return false;
-    if(s.type==='trend'){const l=trendSegment(s);return!!l&&distSeg(x,y,l.a.x,l.a.y,l.b.x,l.b.y)<=radius;}
+    if(s.type==='trend'||s.type==='arrow'){const l=trendSegment(s);return!!l&&distSeg(x,y,l.a.x,l.a.y,l.b.x,l.b.y)<=radius;}
     if(s.type==='text'){const b=textBounds(s);return!!b&&x>=b.left-radius&&x<=b.right+radius&&y>=b.top-radius&&y<=b.bottom+radius;}
     if(s.type==='fib'){
       const a=Coords.pointToScreen(s.points[0]),b=Coords.pointToScreen(s.points[1]);
@@ -352,11 +352,26 @@
     const r=plotRect(),lineOp=normOp(s.style?.opacity,1),col=s.style?.color||'#2962ff';
     ctx.save();ctx.beginPath();ctx.rect(r.left,r.top,r.width,r.height);ctx.clip();
     try{
-      if(s.type==='trend'){
+      if(s.type==='trend'||s.type==='arrow'){
         const l=trendSegment(s);if(!l)return;
-        ctx.strokeStyle=rgbaCol(col,lineOp);ctx.lineWidth=s.style?.width||2;
+        const strokeCol=rgbaCol(col,lineOp),lw=s.style?.width||2;
+        ctx.strokeStyle=strokeCol;ctx.lineWidth=lw;
         ctx.setLineDash(s.lineStyle==='dashed'?[8,5]:s.lineStyle==='dotted'?[2,4]:[]);
         ctx.beginPath();ctx.moveTo(l.a.x,l.a.y);ctx.lineTo(l.b.x,l.b.y);ctx.stroke();
+        const marker=s.type==='arrow'?(s.endMarker||'arrow'):(s.endMarker||'none');
+        if(marker!=='none'&&Math.hypot(l.b.x-l.a.x,l.b.y-l.a.y)>4){
+          const hl=Math.max(9,lw*3.5+4);
+          const drawHead=(px,py,ang)=>{
+            ctx.save();ctx.setLineDash([]);ctx.fillStyle=strokeCol;
+            ctx.beginPath();ctx.moveTo(px,py);
+            ctx.lineTo(px-hl*Math.cos(ang-0.42),py-hl*Math.sin(ang-0.42));
+            ctx.lineTo(px-hl*Math.cos(ang+0.42),py-hl*Math.sin(ang+0.42));
+            ctx.closePath();ctx.fill();ctx.restore();
+          };
+          const ang=Math.atan2(l.b.y-l.a.y,l.b.x-l.a.x);
+          if(marker==='arrow'||marker==='both')drawHead(l.b.x,l.b.y,ang);
+          if(marker==='both')drawHead(l.a.x,l.a.y,ang+Math.PI);
+        }
         if(s.text)this.drawShapeText(s);
       }else if(s.type==='fib')drawFib(s);
       else original.renderShape.call(this,s);
@@ -382,7 +397,7 @@
     delta=Math.round(delta);
     if(currentPointer?.shiftKey){const p=this._pos(currentPointer);if(Math.abs(p.x-drag.startX)>=Math.abs(p.y-drag.startY))dp=0;else delta=0;}
     const shifted=t=>logicalToTime(timeToLogical(t)+delta);
-    if(['trend','rect','fib'].includes(s.type))s.points=snap.points.map(p=>({time:shifted(p.time),price:p.price+dp}));
+    if(['trend','arrow','rect','fib'].includes(s.type))s.points=snap.points.map(p=>({time:shifted(p.time),price:p.price+dp}));
     else if(s.type==='hline')s.points[0].price=snap.points[0].price+dp;
     else if(s.type==='vline')s.points[0]={time:Coords.snapTime(shifted(snap.points[0].time)),price:snap.points[0].price};
     else if(['hray','text'].includes(s.type))s.points[0]={time:shifted(snap.points[0].time),price:snap.points[0].price+dp};
@@ -445,7 +460,7 @@
           ty=s.type==='vline'?y:h.y;
         }
         if(s){
-          if(['trend','rect','fib'].includes(s.type)&&h){
+          if(['trend','arrow','rect','fib'].includes(s.type)&&h){
             price=Coords.yToPrice(ty);
           }else if(s.type==='hline'||s.type==='hray')price=s.points?.[0]?.price??price;
           else if(s.type==='long'||s.type==='short'){
@@ -641,7 +656,7 @@
         if(ts.moved){
           const res=toolCrosshair.setPoint(ts.baseX+dx,ts.baseY+dy);
           if(this.draft&&res.pt){
-            if(this.draft.type==='trend'||this.draft.type==='fib')this.draft.preview={...res.pt};
+            if(['trend','arrow','fib'].includes(this.draft.type))this.draft.preview={...res.pt};
             else if(this.draft.type==='rect')this.draft.points[1]={...res.pt};
           }
           Renderer.render();
@@ -700,7 +715,7 @@
           }
         }else{
           this._place(cur.pt,cur.x,cur.y,e);
-          if(this.draft&&['trend','fib'].includes(this.draft.type)){
+          if(this.draft&&['trend','arrow','fib'].includes(this.draft.type)){
             this.draft.preview={...cur.pt};
             showHint('Drag crosshair to end spot, then tap to finish');
             Renderer.render();
@@ -749,7 +764,7 @@
       this.setTool('cursor');e.preventDefault();e.stopPropagation();return;
     }
     // Reject zero-length second anchors, but keep the draft ready for a valid click.
-    if(this.draft&&['trend','fib'].includes(this.draft.type)){
+    if(this.draft&&['trend','arrow','fib'].includes(this.draft.type)){
       const a=Coords.pointToScreen(this.draft.points[0]);
       if(Math.hypot(a.x-x,a.y-y)<3){e.preventDefault();e.stopPropagation();return;}
     }

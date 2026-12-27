@@ -1,30 +1,30 @@
 {
-  "build_id": "2035f0bda8012fa2c5264fb61627f7b89c23f086e0dc75109c52a5f1a51e99ac",
-  "published_at": 1798357639,
+  "build_id": "e3696e391925d64499874474f16a59ac97ca65149e8a4178154eebd88abfcddf",
+  "published_at": 1798363344,
   "files": {
     "btt-time.js": {
       "sha256": "6280d4e1a4c3012de94b493abb9190a36884f0b4b069fae930f72d750aced62e",
       "size": 3346
     },
     "btt2-challenge.js": {
-      "sha256": "5b77a676a4ef54ca3930dd48986c603556ded0ef7e90212b89f1270e95b6e182",
-      "size": 76558
+      "sha256": "b22ddb2ae311683b64e2bf1cb91a40db770830e7fbaae6445c1c09f42b0bd03c",
+      "size": 78495
     },
     "btt2-drawings.js": {
       "sha256": "6d259d494c93fa1ce520efa8d1b9e078d755382ef913c856dcc670e1d9cfb534",
       "size": 45957
     },
     "btt2-instruments.js": {
-      "sha256": "d9982910d39d060fb6e928adbdb178854344f9059b5b690f7e429b6a90abdaa2",
-      "size": 10636
+      "sha256": "4aaf919563fc50ff2981bb9c5e3a118cd86999e28d4bd937925ff00d30f5712b",
+      "size": 10701
     },
     "btt2-phone.js": {
       "sha256": "d13d9c16a2d77c0e532ac6e9a502bd9bf63ce7b001bdc9248ec77322ad08a4aa",
       "size": 7758
     },
     "btt2-positions.js": {
-      "sha256": "8839b2c306c183457a4291599931c22c0752429b7521d5753b0fe7ef49510406",
-      "size": 17908
+      "sha256": "e296b9388a849a5362135e772af1516388b4faa608d3f9cd82b8729e35b33bb8",
+      "size": 17979
     },
     "btt2-split.js": {
       "sha256": "22dca7487b6e8d188f763edd16a61a23fb42b4fa8aec7493b10e35a59b209724",
@@ -35,8 +35,8 @@
       "size": 32842
     },
     "btt2-workspace.js": {
-      "sha256": "55c2fe08d9aedb927456f8d30e71b6e9eaa2a89030a226520f619ed9c6f93274",
-      "size": 76564
+      "sha256": "e285115b97639bb24d5cf12020be5ccba90e03657d0df939ebae34e643036328",
+      "size": 77926
     },
     "confirmed-ranges.js": {
       "sha256": "8ce857233620aafc21c18442ad9faf67380d77ced73492e5b6e9bcc7971619d8",
@@ -59,8 +59,8 @@
       "size": 397682
     },
     "index.html": {
-      "sha256": "2a8aae1ed55a722b3f9a9caa4b8949fd2a450f5d8f1706825452d55a1c506235",
-      "size": 268949
+      "sha256": "4e19bf7ebe92197bc291901657cac5b3d3999350c75bcf0166133042baada357",
+      "size": 268951
     },
     "list-order.js": {
       "sha256": "2065099fa07ec5d88a5172774f761702192d6226e13397f26595fb06b8fac468",
@@ -71,16 +71,16 @@
       "size": 541
     },
     "observations.js": {
-      "sha256": "1e7dba36e0a59ec378afe6f93d8d8b2b38d8f14455463e861a8481502b93bfb9",
-      "size": 7973
+      "sha256": "2808b26a9477fbff603c04aa2774be79977bfac8174d3a766526b7ce5ba13d3b",
+      "size": 12830
     },
     "position-tools.js": {
       "sha256": "c62b0cb16f37f7055f41ca955160aeee2e219ee74397ca1d009f125bff8ceb7d",
       "size": 2457
     },
     "sw.js": {
-      "sha256": "704736688cf56fbb06f7e1a85bcd9cb8ab3ea703ddf184ad603e728ab7791954",
-      "size": 3971
+      "sha256": "cf3e79000476c38cd3be688e1e53c5f983622332f80eeddc850a216b1566dc0d",
+      "size": 3973
     },
     "vendor/LICENSE-lightweight-charts.txt": {
       "sha256": "70c9d5382506dd184465425c08a99ad9bd6d9ac1313c252968ba0b585e5ef823",

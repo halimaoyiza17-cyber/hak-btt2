@@ -63,10 +63,10 @@
         pipSize: 1,
         unit: 'pts',
         contractSize: 1,
-        minLot: 0.01,
+        minLot: d.derivMinLot,
         derivMinLot: d.derivMinLot,
-        lotStep: d.step < 0.01 ? 0.001 : 0.01,
-        defaultLot: 0.01,
+        lotStep: d.step,
+        defaultLot: d.derivMinLot,
         leverage: 100,
         quoteCurrency: 'USD',
         pointValueQuote: 1
@@ -194,15 +194,16 @@
     const usdPerPricePerLot = sp.pointValueQuote * rate;
     const usdPerPipPerLot = usdPerPricePerLot * sp.pipSize;
 
-    const minAllowed = sp.assetClass === 'synthetic' && sp.lotStep < 0.01 ? sp.lotStep : 0.01;
+    const minAllowed = sp.minLot || (sp.assetClass === 'synthetic' && sp.lotStep < 0.01 ? sp.lotStep : 0.01);
+    const step = sp.lotStep || 0.01;
     let lot;
     if (opts && Number(opts.lot) > 0) {
-      lot = roundStep(Math.max(minAllowed, Number(opts.lot)), sp.lotStep);
+      lot = roundStep(Math.max(minAllowed, Number(opts.lot)), step);
     } else if (opts && Number(opts.riskUsd) > 0 && riskDist > 0 && usdPerPricePerLot > 0) {
       const rawLot = Number(opts.riskUsd) / (riskDist * usdPerPricePerLot);
-      lot = Math.max(0.01, roundStep(rawLot, sp.lotStep));
+      lot = Math.max(minAllowed, roundStep(rawLot, step));
     } else {
-      lot = 0.01;
+      lot = sp.defaultLot || minAllowed;
     }
 
     const riskUsd = riskDist > 0 ? riskDist * lot * usdPerPricePerLot : 0;

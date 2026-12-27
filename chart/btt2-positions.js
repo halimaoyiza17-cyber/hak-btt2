@@ -84,6 +84,7 @@
   }
   const effectivePv=pv?(pv*rate):null;
   let quantity=positive(p.quantity),requestedRisk=null;
+  const minLot=sp?.minLot||0.01,defLot=sp?.defaultLot||minLot;
   // When untouched Long/Short defaults are used and MT5/Challenge mode is active, mirror the active account sizing identically.
   const activeSizing=p.riskMode==='manual'&&!quantity&&root.BTT2Challenge?.tradeSizingDefaults?root.BTT2Challenge.tradeSizingDefaults(sym):null;
   if(activeSizing){
@@ -91,13 +92,13 @@
    if(activeSizing.mode==='risk'&&activeSizing.riskUsd>0){
     requestedRisk=activeSizing.riskUsd;
     const est=effectivePv&&risk>0?requestedRisk/(risk*effectivePv):0;
-    quantity=Math.max(0.01,step?Math.floor((est+step*1e-9)/step)*step:Number(est.toFixed(2)));
+    quantity=Math.max(minLot,step?Math.floor((est+step*1e-9)/step)*step:Number(est.toFixed(3)));
    }else{
-    quantity=Math.max(0.01,activeSizing.lot||0.01);
+    quantity=Math.max(minLot,activeSizing.lot||defLot);
    }
   }else if(p.riskMode==='manual'&&!quantity){
-   // Default to 0.01 lot preview on all 48 pairs matching TradingView/MT5 until user edits quantity or risk mode
-   quantity=0.01;
+   // Default to each pair's real MT5 minimum/default lot (e.g. 0.50 on V25, 4.00 on V50, 0.01 on FX/Gold/BTC).
+   quantity=defLot;
   }
   const validLevels=[s.entry,s.tp,s.sl,risk,reward].every(Number.isFinite)&&risk>0&&reward>0;
   if(!validLevels)warnings.push('Invalid price levels');
@@ -108,7 +109,7 @@
    requestedRisk=p.riskMode==='percent'&&account&&amount?account*amount/100:p.riskMode==='amount'?amount:null;
    quantity=validLevels&&effectivePv&&requestedRisk?requestedRisk/(risk*effectivePv):null;
    if(quantity!=null&&!Number.isFinite(quantity)){quantity=null;warnings.push('Sizing exceeds the supported numeric range');}
-   if(quantity&&step)quantity=Math.max(0.01,Math.floor((quantity+step*1e-9)/step)*step);
+   if(quantity&&step)quantity=Math.max(minLot,Math.floor((quantity+step*1e-9)/step)*step);
    if(quantity===0){quantity=null;warnings.push('Risk budget is smaller than one quantity step');}
   }
   const monetary=validLevels&&quantity&&effectivePv;

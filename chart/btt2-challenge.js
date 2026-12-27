@@ -29,6 +29,7 @@
     orderMode: 'market', // 'market' | 'pending'
     sizingMode: 'lot', // 'lot' | 'risk'
     lot: 0.01,
+    lotsBySymbol: {},
     riskUsd: 1,
     slPips: '',
     tpPips: '',
@@ -41,8 +42,37 @@
       uiState = { ...uiState, ...p, panelOpen: false }; // Keep panel hidden on startup until user activates
     }
   } catch (_) {}
+  if (!uiState.lotsBySymbol || typeof uiState.lotsBySymbol !== 'object') uiState.lotsBySymbol = {};
   const saveUiPrefs = () => {
     try { localStorage.setItem(PANEL_PREF_KEY, JSON.stringify({ ...uiState, panelOpen: false })); } catch (_) {}
+  };
+  const symSpec = (sym) => root.BTT2Instruments?.specFor(sym || '') || { minLot: 0.01, lotStep: 0.01, defaultLot: 0.01, precision: 2, unit: 'pips' };
+  const lotDecimals = (sp) => ((sp?.lotStep || 0.01) < 0.01 ? 3 : 2);
+  const roundLotFor = (val, sp) => {
+    const minL = sp?.minLot || 0.01;
+    const step = sp?.lotStep || 0.01;
+    const raw = Math.max(minL, Number(val) || sp?.defaultLot || minL);
+    return root.BTT2Instruments?.roundStep ? Math.max(minL, root.BTT2Instruments.roundStep(raw, step)) : Number(raw.toFixed(lotDecimals(sp)));
+  };
+  const fmtLot = (val, sp) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '0.01';
+    return n.toFixed(lotDecimals(sp));
+  };
+  const getLotForSymbol = (sym) => {
+    const clean = root.BTT2Instruments?.cleanSymbol(sym || '') || String(sym || '');
+    const sp = symSpec(clean);
+    const stored = Number(uiState.lotsBySymbol?.[clean]);
+    if (Number.isFinite(stored) && stored >= (sp.minLot || 0.01)) return roundLotFor(stored, sp);
+    return roundLotFor(sp.defaultLot || sp.minLot || 0.01, sp);
+  };
+  const setLotForSymbol = (sym, val) => {
+    const clean = root.BTT2Instruments?.cleanSymbol(sym || '') || String(sym || '');
+    const sp = symSpec(clean);
+    const fixed = roundLotFor(val, sp);
+    uiState.lotsBySymbol[clean] = fixed;
+    uiState.lot = fixed;
+    return fixed;
   };
 
   function loadStore() {
@@ -388,7 +418,9 @@
     }
     const ctx = activeContextSymbolAndBar();
     const sym = root.BTT2Instruments?.cleanSymbol(opts?.symbol || ctx.symbol) || ctx.symbol;
-    const curPx = ctx.currentPrice;
+    const curPx = Number.isFinite(opts?.currentPrice) ? opts.currentPrice : ctx.currentPrice;
+    const refTime = Number.isFinite(opts?.refTime) ? opts.refTime : ctx.refTime;
+    const openedBarTime = Number.isFinite(opts?.barTime) ? opts.barTime : (ctx.lastBar?.time ?? refTime);
     const isPending = opts?.pending != null ? !!opts.pending : (uiState.orderMode === 'pending' && opts?.shapeId == null);
     let entry = Number.isFinite(opts?.entry) ? opts.entry : curPx;
     if (isPending && !Number.isFinite(opts?.entry)) {
@@ -419,9 +451,9 @@
 
     const calcOpts = uiState.sizingMode === 'risk' && sl != null
       ? { riskUsd: Math.max(0.1, Number(uiState.riskUsd) || 1) }
-      : { lot: Math.max(0.01, Number(opts?.lot ?? uiState.lot) || 0.01) };
-    const calc = root.BTT2Instruments?.calcPosition(sym, entry, sl, tp, side, calcOpts, ctx.refTime);
-    const lot = calc?.lot || 0.01;
+      : { lot: roundLotFor(opts?.lot ?? getLotForSymbol(sym), sp) };
+    const calc = root.BTT2Instruments?.calcPosition(sym, entry, sl, tp, side, calcOpts, refTime);
+    const lot = calc?.lot || sp?.defaultLot || 0.01;
 
     const neededMargin = calc?.marginUsd || 0;
     const usedMargin = acct.trades.filter(t => t.status === 'open').reduce((s, t) => s + (t.marginUsd || 0), 0);
@@ -430,9 +462,9 @@
       throw new Error(`Insufficient FundingPips free margin (${sym} 1:${sp?.leverage || 100} requires ${money(neededMargin)}, free ${money(eq - usedMargin)}). Reduce lot size.`);
     }
 
-    ensureDailyAnchor(acct, ctx.refTime);
+    ensureDailyAnchor(acct, refTime);
     if (!isPending && acct.mode === 'fundingpips') {
-      const dk = utcPlus3DayKey(ctx.refTime);
+      const dk = utcPlus3DayKey(refTime);
       if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
     }
 
@@ -447,8 +479,8 @@
       lot,
       usdPerPricePerLot: calc.usdPerPricePerLot,
       marginUsd: Number(neededMargin.toFixed(2)),
-      openedBarTime: ctx.lastBar?.time ?? ctx.refTime,
-      lastCheckedBarTime: ctx.lastBar?.time ?? ctx.refTime,
+      openedBarTime,
+      lastCheckedBarTime: openedBarTime,
       status: isPending ? 'pending' : 'open',
       pnlUsd: 0,
       balanceAfter: null,
@@ -458,11 +490,11 @@
       closedAt: null
     };
     acct.trades.push(trade);
-    const note = isPending ? null : checkProgressionAndBreach(acct, ctx.refTime);
+    const note = isPending ? null : checkProgressionAndBreach(acct, refTime);
     saveStore(st);
     const actionTxt = isPending
-      ? `${sym} ${side === 'long' ? 'BUY' : 'SELL'} PENDING ${lot.toFixed(2)} @ ${entry.toFixed(prec)} — drag ENTRY line anywhere`
-      : `${sym} ${side === 'long' ? 'BUY' : 'SELL'} ${lot.toFixed(2)} lot @ ${entry.toFixed(prec)}`;
+      ? `${sym} ${side === 'long' ? 'BUY' : 'SELL'} PENDING ${fmtLot(lot, sp)} @ ${entry.toFixed(prec)} — drag ENTRY line anywhere`
+      : `${sym} ${side === 'long' ? 'BUY' : 'SELL'} ${fmtLot(lot, sp)} lot @ ${entry.toFixed(prec)}`;
     try { root.BTT2UI?.toast?.(note || actionTxt); } catch (_) {}
     return { acct, trade };
   }
@@ -684,12 +716,12 @@
   function tradeSizingDefaults(symbol) {
     const act = activeAccount();
     if (!act && !uiState.panelOpen) return null;
-    const sp = root.BTT2Instruments?.specFor(symbol || '');
+    const sp = symSpec(symbol || '');
     return {
       active: true,
       accountBalance: act ? act.currentBalance : 5000,
       mode: uiState.sizingMode,
-      lot: Math.max(0.01, Number(uiState.lot) || sp?.defaultLot || 0.01),
+      lot: getLotForSymbol(symbol || ''),
       riskUsd: Math.max(0.1, Number(uiState.riskUsd) || 1)
     };
   }
@@ -749,14 +781,14 @@
         const ordType = tr.side === 'short'
           ? (entryPx >= curPx ? 'SELL LIMIT' : 'SELL STOP')
           : (entryPx <= curPx ? 'BUY LIMIT' : 'BUY STOP');
-        label = `${ordType} ${tr.lot.toFixed(2)} @ ${entryPx.toFixed(prec)}`;
+        label = `${ordType} ${fmtLot(tr.lot, sp)} @ ${entryPx.toFixed(prec)}`;
         entryCol = '#d97706';
         lineCol = '#f59e0b';
       } else {
         const livePnl = tradePriceMoveUsd(tr, curPx);
         entryCol = livePnl >= 0 ? '#089981' : '#f23645';
         lineCol = '#2962ff';
-        label = `${tr.side === 'short' ? 'SELL' : 'BUY'} ${tr.lot.toFixed(2)} · ${signedMoney(livePnl)}`;
+        label = `${tr.side === 'short' ? 'SELL' : 'BUY'} ${fmtLot(tr.lot, sp)} · ${signedMoney(livePnl)}`;
       }
 
       ctx2d.strokeStyle = lineCol;
@@ -976,6 +1008,10 @@
 
     const activeTrades = act ? act.trades.filter(t => t.status === 'open' || t.status === 'pending') : [];
 
+    const curMinLot = sp?.minLot || 0.01;
+    const curStep = sp?.lotStep || 0.01;
+    const curLot = getLotForSymbol(ctx.symbol);
+
     bar.innerHTML = `
       <div class="mt5-head" id="mt5DragHead">
         <strong>MT5 · ${esc(ctx.symbol)}</strong>
@@ -992,17 +1028,17 @@
         <div class="mt5-bs-row">
           <button type="button" class="mt5-sell" id="mt5SellBtn"><span>${uiState.orderMode === 'pending' ? 'SELL PENDING' : 'SELL'}</span><small>${pxStr}</small></button>
           <div class="mt5-lot-box">
-            <span style="font-size:9px;color:var(--text-dim)">${uiState.sizingMode === 'risk' ? 'RISK $' : 'LOT SIZE'}</span>
+            <span style="font-size:9px;color:var(--text-dim)">${uiState.sizingMode === 'risk' ? 'RISK $' : `LOT (${fmtLot(curMinLot, sp)} min)`}</span>
             <div class="mt5-lot-step">
               <button type="button" id="mt5DecBtn">−</button>
-              <input type="number" id="mt5SizeInp" step="${uiState.sizingMode === 'risk' ? '0.5' : '0.01'}" min="${uiState.sizingMode === 'risk' ? '0.5' : '0.01'}" value="${uiState.sizingMode === 'risk' ? uiState.riskUsd : uiState.lot}">
+              <input type="number" id="mt5SizeInp" step="${uiState.sizingMode === 'risk' ? '0.5' : curStep}" min="${uiState.sizingMode === 'risk' ? '0.5' : curMinLot}" value="${uiState.sizingMode === 'risk' ? uiState.riskUsd : curLot}">
               <button type="button" id="mt5IncBtn">+</button>
             </div>
           </div>
           <button type="button" class="mt5-buy" id="mt5BuyBtn"><span>${uiState.orderMode === 'pending' ? 'BUY PENDING' : 'BUY'}</span><small>${pxStr}</small></button>
         </div>
         <div class="mt5-row">
-          <button type="button" class="mt5-chip ${uiState.sizingMode === 'lot' && uiState.lot === 0.01 ? 'on' : ''}" data-mt5-lot="0.01">0.01 Lot</button>
+          <button type="button" class="mt5-chip ${uiState.sizingMode === 'lot' && Math.abs(curLot - curMinLot) < 1e-6 ? 'on' : ''}" data-mt5-lot="${curMinLot}">${fmtLot(curMinLot, sp)} Lot</button>
           <button type="button" class="mt5-chip ${uiState.sizingMode === 'risk' && uiState.riskUsd === 1 ? 'on' : ''}" data-mt5-risk="1">Risk $1</button>
           <button type="button" class="mt5-chip ${uiState.sizingMode === 'risk' && uiState.riskUsd === 2 ? 'on' : ''}" data-mt5-risk="2">Risk $2</button>
           <button type="button" class="mt5-chip ${uiState.sizingMode === 'risk' && uiState.riskUsd === 3 ? 'on' : ''}" data-mt5-risk="3">Risk $3</button>
@@ -1016,7 +1052,7 @@
         ${activeTrades.length ? `<div class="mt5-tr-list">${activeTrades.map(tr => {
           if (tr.status === 'pending') {
             return `<div class="mt5-tr-row">
-              <span style="flex:1"><strong>${esc(tr.symbol)}</strong> <span style="color:#f59e0b">PEND ${tr.side === 'short' ? 'SELL' : 'BUY'}</span> ${tr.lot.toFixed(2)} @ ${tr.entry}</span>
+              <span style="flex:1"><strong>${esc(tr.symbol)}</strong> <span style="color:#f59e0b">PEND ${tr.side === 'short' ? 'SELL' : 'BUY'}</span> ${fmtLot(tr.lot, symSpec(tr.symbol))} @ ${tr.entry}</span>
               <button type="button" data-mt5-fill="${esc(tr.id)}">Fill</button>
               <button type="button" data-mt5-cancel="${esc(tr.id)}">Cancel</button>
             </div>`;
@@ -1025,7 +1061,7 @@
           const pnl = tradePriceMoveUsd(tr, lp);
           const col = pnl >= 0 ? '#089981' : '#f23645';
           return `<div class="mt5-tr-row">
-            <span style="flex:1"><strong>${esc(tr.symbol)}</strong> ${tr.side === 'short' ? 'SELL' : 'BUY'} ${tr.lot.toFixed(2)}</span>
+            <span style="flex:1"><strong>${esc(tr.symbol)}</strong> ${tr.side === 'short' ? 'SELL' : 'BUY'} ${fmtLot(tr.lot, symSpec(tr.symbol))}</span>
             <strong style="color:${col}">${signedMoney(pnl)}</strong>
             <button type="button" data-mt5-be="${esc(tr.id)}" title="Move SL to Entry">BE</button>
             <button type="button" data-mt5-close="${esc(tr.id)}">Close</button>
@@ -1059,23 +1095,24 @@
     const sizeInp = bar.querySelector('#mt5SizeInp');
     sizeInp.onchange = () => {
       if (uiState.sizingMode === 'risk') uiState.riskUsd = Math.max(0.1, Number(sizeInp.value) || 1);
-      else uiState.lot = Math.max(0.01, Number(Number(sizeInp.value).toFixed(2)) || 0.01);
+      else setLotForSymbol(ctx.symbol, sizeInp.value);
       saveUiPrefs();
+      renderTradeBar();
       root.Renderer?.render?.();
     };
     bar.querySelector('#mt5DecBtn').onclick = () => {
       if (uiState.sizingMode === 'risk') uiState.riskUsd = Math.max(0.5, Number((uiState.riskUsd - 0.5).toFixed(2)));
-      else uiState.lot = Math.max(0.01, Number((uiState.lot - 0.01).toFixed(2)));
+      else setLotForSymbol(ctx.symbol, getLotForSymbol(ctx.symbol) - curStep);
       saveUiPrefs(); renderTradeBar(); root.Renderer?.render?.();
     };
     bar.querySelector('#mt5IncBtn').onclick = () => {
       if (uiState.sizingMode === 'risk') uiState.riskUsd = Number((uiState.riskUsd + 0.5).toFixed(2));
-      else uiState.lot = Number((uiState.lot + 0.01).toFixed(2));
+      else setLotForSymbol(ctx.symbol, getLotForSymbol(ctx.symbol) + curStep);
       saveUiPrefs(); renderTradeBar(); root.Renderer?.render?.();
     };
 
     bar.querySelectorAll('[data-mt5-lot]').forEach(b => b.onclick = () => {
-      uiState.sizingMode = 'lot'; uiState.lot = Math.max(0.01, Number(b.dataset.mt5Lot));
+      uiState.sizingMode = 'lot'; setLotForSymbol(ctx.symbol, Number(b.dataset.mt5Lot));
       saveUiPrefs(); renderTradeBar(); root.Renderer?.render?.();
     });
     bar.querySelectorAll('[data-mt5-risk]').forEach(b => b.onclick = () => {
@@ -1134,8 +1171,11 @@
       return;
     }
     const sym = root.BTT2Instruments?.cleanSymbol(shape.symbol || (root.BTT2_APP || root.app)?.symbol || '') || String((root.BTT2_APP || root.app)?.symbol || '');
-    const sp = root.BTT2Instruments?.specFor(sym);
-    const initialLot = Math.max(0.01, Number(uiState.lot) || 0.01);
+    const sp = symSpec(sym);
+    const dMin = sp.minLot || 0.01;
+    const dStep = sp.lotStep || 0.01;
+    const initialLot = getLotForSymbol(sym);
+    const dblLot = roundLotFor(dMin * 2, sp);
 
     const shade = document.createElement('div');
     shade.className = 'dialog-shade btt2-ui';
@@ -1145,18 +1185,18 @@
       <div class="dialog-content">
         <div class="dialog-summary">
           Account: <strong>${esc(act.planName)}</strong> · Balance: <strong>${money(act.currentBalance)}</strong>
-          ${sp?.derivMinLot && sp.derivMinLot > 0.01 ? `<br><small>Deriv MT5 min lot: ${sp.derivMinLot} (simulation allows down to 0.01)</small>` : ''}
+          ${sp?.assetClass === 'synthetic' ? `<br><small>Deriv MT5 min lot: <strong>${fmtLot(dMin, sp)}</strong> (step ${dStep})</small>` : ''}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">
-          <button type="button" class="template-chip" data-lot="0.01">Lot 0.01</button>
-          <button type="button" class="template-chip" data-lot="0.05">Lot 0.05</button>
+          <button type="button" class="template-chip" data-lot="${dMin}">Lot ${fmtLot(dMin, sp)}</button>
+          <button type="button" class="template-chip" data-lot="${dblLot}">Lot ${fmtLot(dblLot, sp)}</button>
           <button type="button" class="template-chip" data-risk="1">Risk $1</button>
           <button type="button" class="template-chip" data-risk="2">Risk $2</button>
           <button type="button" class="template-chip" data-risk="3">Risk $3</button>
           <button type="button" class="template-chip" data-risk="25">Risk $25 (0.5%)</button>
           <button type="button" class="template-chip" data-risk="50">Risk $50 (1%)</button>
         </div>
-        <label>Lot Size<input type="number" id="chgLotInp" step="0.01" min="0.01" value="${initialLot}"></label>
+        <label>Lot Size<input type="number" id="chgLotInp" step="${dStep}" min="${dMin}" value="${initialLot}"></label>
         <label>Or Risk ($ USD)<input type="number" id="chgRiskInp" step="0.5" min="0.1" value="${uiState.riskUsd || 1}"></label>
         <div class="dialog-summary" id="chgPreviewBox">Calculating…</div>
       </div>
@@ -1199,7 +1239,7 @@
     shade.querySelector('#chgConfirmBtn').onclick = () => {
       try {
         uiState.sizingMode = mode;
-        uiState.lot = Math.max(0.01, Number(lotInp.value) || 0.01);
+        setLotForSymbol(sym, lotInp.value);
         uiState.riskUsd = Math.max(0.1, Number(riskInp.value) || 1);
         saveUiPrefs();
         enterTrade(shape, { lot: Number(lotInp.value) });
@@ -1244,7 +1284,7 @@
       return `<div style="display:grid;grid-template-columns:28px 1fr auto auto;gap:6px;align-items:center;padding:6px 8px;font-size:11px;border-bottom:1px solid var(--border)">
         <span style="color:var(--text-dim);font-weight:700">#${i + 1}</span>
         <div>
-          <div><strong>${esc(tr.symbol)}</strong> · ${sideLabel} ${Number(tr.lot).toFixed(2)} <span style="font-size:10px;color:${pnlCol};font-weight:700">${statusBadge}</span></div>
+          <div><strong>${esc(tr.symbol)}</strong> · ${sideLabel} ${fmtLot(tr.lot, sp)} <span style="font-size:10px;color:${pnlCol};font-weight:700">${statusBadge}</span></div>
           <div style="font-size:10px;color:var(--text-dim)">${pxMeta}</div>
         </div>
         <strong style="color:${pnlCol};font-variant-numeric:tabular-nums">${pnlVal == null ? '—' : signedMoney(pnlVal)}</strong>

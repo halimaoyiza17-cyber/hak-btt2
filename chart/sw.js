@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v31";
+const APP_CACHE = "hak-btt2-app-v34";
 const DATA_CACHE = "hak-btt2-data-v12";
 
 const APP_SHELL = [
@@ -11,15 +11,15 @@ const APP_SHELL = [
   "./btt-time.js?v=20261210-weekdays",
   "./btt2-drawings.js?v=7",
   "./btt2-phone.js?v=8",
-  "./btt2-positions.js?v=9",
-  "./btt2-instruments.js?v=2",
-  "./btt2-challenge.js?v=5",
+  "./btt2-positions.js?v=10",
+  "./btt2-instruments.js?v=3",
+  "./btt2-challenge.js?v=7",
   "./btt2-split.js?v=5",
-  "./btt2-workspace.js?v=12",
+  "./btt2-workspace.js?v=14",
   "./confirmed-ranges.js",
   "./haks-ui.js",
   "./list-order.js",
-  "./observations.js?v=20261227-split",
+  "./observations.js?v=20261227-boxes3",
   "./position-tools.js?v=20261222",
   "./vendor/lightweight-charts.standalone.production.js"
 ];

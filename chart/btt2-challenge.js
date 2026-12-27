@@ -190,9 +190,45 @@
     return dir * (targetPrice - trade.entry) * trade.lot * trade.usdPerPricePerLot;
   }
 
+  function allVisiblePaneContexts() {
+    const out = [];
+    const mainApp = root.BTT2_APP || root.app;
+    if (mainApp?.renderedBars?.length) {
+      const last = mainApp.renderedBars[mainApp.renderedBars.length - 1];
+      out.push({
+        paneId: 1,
+        symbol: root.BTT2Instruments?.cleanSymbol(mainApp.symbol) || String(mainApp.symbol || ''),
+        bars: mainApp.renderedBars,
+        lastBar: last,
+        currentPrice: last?.close ?? null,
+        refTime: mainApp.replay?.active && Number.isFinite(mainApp.replay.clockTime) ? mainApp.replay.clockTime : (last?.time ?? Math.floor(Date.now() / 1000))
+      });
+    }
+    if (!IS_SUBPANE && root.BTT2Split?.getSubpaneApps) {
+      for (const item of root.BTT2Split.getSubpaneApps()) {
+        const a = item?.app;
+        if (a?.renderedBars?.length) {
+          const last = a.renderedBars[a.renderedBars.length - 1];
+          out.push({
+            paneId: item.paneId,
+            symbol: root.BTT2Instruments?.cleanSymbol(a.symbol) || String(a.symbol || ''),
+            bars: a.renderedBars,
+            lastBar: last,
+            currentPrice: last?.close ?? null,
+            refTime: a.replay?.active && Number.isFinite(a.replay.clockTime) ? a.replay.clockTime : (last?.time ?? Math.floor(Date.now() / 1000))
+          });
+        }
+      }
+    }
+    return out;
+  }
+
   function latestPriceForSymbol(sym) {
     const cur = activeContextSymbolAndBar();
     if (cur.symbol === sym && Number.isFinite(cur.currentPrice)) return { price: cur.currentPrice, bar: cur.lastBar, time: cur.refTime };
+    for (const pc of allVisiblePaneContexts()) {
+      if (pc.symbol === sym && Number.isFinite(pc.currentPrice)) return { price: pc.currentPrice, bar: pc.lastBar, time: pc.refTime };
+    }
     try {
       const cache = (root.BTT2_APP || root.app)?.cache;
       if (cache) {
@@ -579,6 +615,7 @@
     if (IS_SUBPANE) return false;
     const st = loadStore();
     const ctx = activeContextSymbolAndBar();
+    const allPanes = allVisiblePaneContexts();
     let changed = false;
     let notifyMsg = null;
 
@@ -588,9 +625,10 @@
 
       for (const tr of acct.trades) {
         if (tr.status !== 'open' && tr.status !== 'pending') continue;
-        if (tr.symbol === ctx.symbol && ctx.bars.length) {
+        const paneCtx = (ctx.symbol === tr.symbol && ctx.bars.length) ? ctx : allPanes.find(p => p.symbol === tr.symbol && p.bars.length);
+        if (paneCtx && paneCtx.bars.length) {
           const dir = tr.side === 'short' ? -1 : 1;
-          for (const b of ctx.bars) {
+          for (const b of paneCtx.bars) {
             if (b.time <= (tr.lastCheckedBarTime ?? tr.openedBarTime)) continue;
             tr.lastCheckedBarTime = b.time;
             if (acct.mode === 'fundingpips') ensureDailyAnchor(acct, b.time);

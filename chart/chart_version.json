@@ -1,14 +1,14 @@
 {
-  "build_id": "2de9411f1e31e0d78e3c7a44e61c7799092af012170e4de4fd05eeb6301dce86",
-  "published_at": 1798354377,
+  "build_id": "e13c911ff6545cb9b3e6d3bd0a77ede0319e59c7e6fbae9ad2e8a55f7bccea26",
+  "published_at": 1798356036,
   "files": {
     "btt-time.js": {
       "sha256": "6280d4e1a4c3012de94b493abb9190a36884f0b4b069fae930f72d750aced62e",
       "size": 3346
     },
     "btt2-challenge.js": {
-      "sha256": "86851d993ea91942baa5d6f6a3a74d6da1569bc7aa2c415cdca4a2363ec8801a",
-      "size": 74849
+      "sha256": "5b77a676a4ef54ca3930dd48986c603556ded0ef7e90212b89f1270e95b6e182",
+      "size": 76558
     },
     "btt2-drawings.js": {
       "sha256": "6d259d494c93fa1ce520efa8d1b9e078d755382ef913c856dcc670e1d9cfb534",
@@ -27,8 +27,8 @@
       "size": 16700
     },
     "btt2-split.js": {
-      "sha256": "ad73000fa0068c72b5a1ca2bf39c57b90c02614bd42a57eff451dba9101db4b7",
-      "size": 44860
+      "sha256": "22dca7487b6e8d188f763edd16a61a23fb42b4fa8aec7493b10e35a59b209724",
+      "size": 46347
     },
     "btt2-workspace.css": {
       "sha256": "52697b25b314508acdb6015f981c9d9be8ab6bc069944c1f2f83b3e0b37e7817",
@@ -59,8 +59,8 @@
       "size": 397682
     },
     "index.html": {
-      "sha256": "a37d32fa21f3b98f4879f5408e3f279bf14048c6cdb679e423558c171290bea8",
-      "size": 268860
+      "sha256": "340a6449e47f42e3d8fc11f2b2e0c97331344028f8a5edac539c76b3c6efc323",
+      "size": 268946
     },
     "list-order.js": {
       "sha256": "2065099fa07ec5d88a5172774f761702192d6226e13397f26595fb06b8fac468",
@@ -71,16 +71,16 @@
       "size": 541
     },
     "observations.js": {
-      "sha256": "731c82e79dbe05e61fb3d0308c3d29a429fa909ac4d5535ffa77cf4dd012af05",
-      "size": 6785
+      "sha256": "1e7dba36e0a59ec378afe6f93d8d8b2b38d8f14455463e861a8481502b93bfb9",
+      "size": 7973
     },
     "position-tools.js": {
       "sha256": "c62b0cb16f37f7055f41ca955160aeee2e219ee74397ca1d009f125bff8ceb7d",
       "size": 2457
     },
     "sw.js": {
-      "sha256": "2e5476bb018ad7532fbda1a63f9507f17bd565446e7d2852723a5a1440fa541a",
-      "size": 3954
+      "sha256": "d304b07180cafab8d6c66061785f447b15f2dcc0546415baa833f075b14b0cb7",
+      "size": 3971
     },
     "vendor/LICENSE-lightweight-charts.txt": {
       "sha256": "70c9d5382506dd184465425c08a99ad9bd6d9ac1313c252968ba0b585e5ef823",

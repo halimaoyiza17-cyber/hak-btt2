@@ -5530,6 +5530,10 @@ window.addEventListener("pagehide", () => {
   Store.save();
   Session.save();
 });
+window.addEventListener("beforeunload", () => {
+  Store.save();
+  Session.save();
+});
 
 /** Force-reload data from disk: clear in-memory cache, re-discover files, reload current chart */
 async function refreshDataFromDisk() {
@@ -5564,7 +5568,7 @@ async function refreshDataFromDisk() {
 
 </script>
 <script src="haks-ui.js?v=time-20261019"></script>
-<script src="observations.js?v=20261024-stars"></script>
+<script src="observations.js?v=20261227-split"></script>
 <script>
 // Boot
 
@@ -5613,8 +5617,8 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
 <script src="btt2-positions.js?v=8"></script>
 <script src="btt2-workspace.js?v=11"></script>
 <script src="btt2-phone.js?v=8"></script>
-<script src="btt2-challenge.js?v=4"></script>
-<script src="btt2-split.js?v=4"></script>
+<script src="btt2-challenge.js?v=5"></script>
+<script src="btt2-split.js?v=5"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}

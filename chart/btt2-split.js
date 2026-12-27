@@ -22,10 +22,15 @@
     return '';
   }
 
-  function updatePaneBadge(el, sym, tfLabel, sec) {
+  function updatePaneBadge(el, sym, tfLabel, sec, bar) {
     if (!el) return;
     const tag = cleanSectionTag(sec);
-    el.textContent = tag ? `${sym} · ${tfLabel} · ${tag}` : `${sym} · ${tfLabel}`;
+    let txt = tag ? `${sym} · ${tfLabel} · ${tag}` : `${sym} · ${tfLabel}`;
+    if (bar && Number.isFinite(bar.close)) {
+      const prec = typeof root.pricePrecisionForSymbol === 'function' ? root.pricePrecisionForSymbol(sym) : 2;
+      txt += ` · O ${bar.open.toFixed(prec)} H ${bar.high.toFixed(prec)} L ${bar.low.toFixed(prec)} C ${bar.close.toFixed(prec)}`;
+    }
+    el.textContent = txt;
   }
 
   /** Capture a pane's visible LightweightCharts + overlay + HAKS canvases onto an offscreen canvas. */
@@ -118,7 +123,8 @@
         clockTime: a.replay?.clockTime ?? null,
         status: document.getElementById('replayStatus')?.textContent || (a.replay?.active ? 'Replay active' : 'Live view')
       };
-      updatePaneBadge(badgeEl, sym, tfLabel, wlSection);
+      const lastBar = a.renderedBars?.at(-1);
+      updatePaneBadge(badgeEl, sym, tfLabel, wlSection, lastBar);
       const sig = `${sym}|${tfKey}|${wlSection}|${tool}|${rp.active}|${rp.playing}|${rp.clockTime}|${rp.status}`;
       if (sig === lastEmitSig) return;
       lastEmitSig = sig;
@@ -256,6 +262,12 @@
         }
         else if (cmd === 'setChartType') root.applyChartType?.(arg);
         else if (cmd === 'resetView') root.BTT2UI?.resetView?.();
+        else if (cmd === 'openObservation') {
+          root.Observations?.load?.();
+          const item = root.Observations?.items?.find(x => x.id === arg);
+          if (item) root.Observations.open(item);
+        }
+        else if (cmd === 'toggleHaks') document.getElementById('btnHaksAnalysis')?.click();
         else if (cmd === 'replayStepFwd') document.getElementById('btnStepFwd')?.click();
         else if (cmd === 'replayStepBack') document.getElementById('btnStepBack')?.click();
         else if (cmd === 'replayPlayPause') document.getElementById('btnPlayPause')?.click();
@@ -321,8 +333,9 @@
       state.syncPair = !!saved.syncPair;
       state.syncCrosshair = saved.syncCrosshair !== false;
       state.syncReplay = !!saved.syncReplay;
-      state.count = 1;
-      state.activePane = 1;
+      const savedCnt = Number(saved.count) || 1;
+      state.count = Math.max(1, Math.min(isPhone() ? MAX_PHONE_PANES : MAX_PC_PANES, savedCnt));
+      state.activePane = Math.max(1, Math.min(state.count, Number(saved.activePane) || 1));
     }
   } catch (_) {}
 
@@ -511,6 +524,10 @@
       el.classList.toggle('active', active);
       el.setAttribute('aria-current', active ? 'true' : 'false');
     });
+    document.querySelectorAll('#observationRows .obs-row').forEach(row => {
+      const oid = row.dataset.obsId;
+      row.classList.toggle('active', !!oid && st.wlSection === 'obs:' + oid);
+    });
     document.querySelectorAll('#leftToolbar .draw-btn[data-tool]').forEach(b => {
       b.classList.toggle('active', b.dataset.tool === st.tool);
     });
@@ -556,6 +573,7 @@
       }
     }
     state.activePane = target;
+    savePrefs();
     updateFocusClasses();
     if (carriedTool !== 'cursor') {
       sendActive('setTool', carriedTool);
@@ -600,6 +618,7 @@
     const cap = isPhone() ? MAX_PHONE_PANES : MAX_PC_PANES;
     state.count = Math.max(1, Math.min(cap, Number(n) || 1));
     if (state.count === 1) state.activePane = 1;
+    savePrefs();
     applyLayout();
   }
 
@@ -756,6 +775,7 @@
     hookAction('btnDelete', () => sendActive('deleteSelected'));
     hookAction('magnetMode', () => sendActive('toggleMagnet'));
     hookAction('hideDrawings', () => sendActive('toggleHide'));
+    hookAction('btnHaksAnalysis', () => sendActive('toggleHaks'));
     hookAction('rail-fit', () => sendActive('resetView'));
     hookAction('cursorMenu', null);
     document.querySelectorAll('[data-cursor]').forEach(b => {
@@ -979,6 +999,16 @@
     setActivePane,
     setCount,
     toggle,
+    syncChrome: syncChromeToActivePane,
+    getSubpaneApps: () => {
+      const list = [];
+      for (const [id, entry] of subCells) {
+        const w = entry?.iframe?.contentWindow;
+        const a = w?.BTT2_APP || w?.app;
+        if (a) list.push({ paneId: id, win: w, app: a });
+      }
+      return list;
+    },
     routeWatchlistClick,
     routeTfClick,
     sendActive,

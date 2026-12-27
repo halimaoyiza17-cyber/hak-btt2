@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v30";
+const APP_CACHE = "hak-btt2-app-v31";
 const DATA_CACHE = "hak-btt2-data-v12";
 
 const APP_SHELL = [
@@ -11,11 +11,11 @@ const APP_SHELL = [
   "./btt-time.js?v=20261210-weekdays",
   "./btt2-drawings.js?v=7",
   "./btt2-phone.js?v=8",
-  "./btt2-positions.js?v=8",
+  "./btt2-positions.js?v=9",
   "./btt2-instruments.js?v=2",
   "./btt2-challenge.js?v=5",
   "./btt2-split.js?v=5",
-  "./btt2-workspace.js?v=11",
+  "./btt2-workspace.js?v=12",
   "./confirmed-ranges.js",
   "./haks-ui.js",
   "./list-order.js",

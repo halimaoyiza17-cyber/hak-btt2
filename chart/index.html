@@ -1987,11 +1987,11 @@ const Renderer = {
     for (const h of HitTest.handles(s)) {
       if (h.x == null || h.y == null) continue;
       ctx.save();
-      ctx.fillStyle = s.locked ? "#787b86" : "#2962ff";
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = s.locked ? "#787b86" : "#2962ff";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+      ctx.arc(h.x, h.y, 5.5, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
       ctx.restore();
     }
@@ -5614,8 +5614,8 @@ Object.assign(window, {
 try { Object.defineProperty(window, "app", { value: app, configurable: true, writable: true }); } catch (_) {}
 </script>
 <script src="btt2-drawings.js?v=7"></script>
-<script src="btt2-positions.js?v=8"></script>
-<script src="btt2-workspace.js?v=11"></script>
+<script src="btt2-positions.js?v=9"></script>
+<script src="btt2-workspace.js?v=12"></script>
 <script src="btt2-phone.js?v=8"></script>
 <script src="btt2-challenge.js?v=5"></script>
 <script src="btt2-split.js?v=5"></script>

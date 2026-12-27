@@ -95,6 +95,9 @@
    }else{
     quantity=Math.max(0.01,activeSizing.lot||0.01);
    }
+  }else if(p.riskMode==='manual'&&!quantity){
+   // Default to 0.01 lot preview on all 48 pairs matching TradingView/MT5 until user edits quantity or risk mode
+   quantity=0.01;
   }
   const validLevels=[s.entry,s.tp,s.sl,risk,reward].every(Number.isFinite)&&risk>0&&reward>0;
   if(!validLevels)warnings.push('Invalid price levels');
@@ -117,7 +120,7 @@
   const pnlMoney=monetary&&outcome?.pnl!=null?outcome.pnl*quantity*effectivePv:null;
   const notional=monetary?Math.abs(s.entry)*quantity*effectivePv:null;
   const tickSize=sp?.tickSize||(distance.pipSize?distance.pipSize/10:0.01);
-  return {risk,reward,rr:risk>0?reward/risk:null,quantity,requestedRisk,riskMoney,rewardMoney,pnlMoney,
+  return {risk,reward,rr:risk>0?reward/risk:null,quantity,accountSize:account,requestedRisk,riskMoney,rewardMoney,pnlMoney,
    riskTicks:risk>0?Math.round(risk/tickSize):0,rewardTicks:reward>0?Math.round(reward/tickSize):0,
    measurement:distance,riskPips:distance.pipSize?distance.risk:null,rewardPips:distance.pipSize?distance.reward:null,pnlPips:distance.pipSize?distance.pnl:null,
    notional,margin:lev&&notional!=null?notional/lev:null,currency:p.accountCurrency||'USD',
@@ -184,41 +187,62 @@
     ctx.fillStyle=rgba(progCol,brightAlpha);
     ctx.fillRect(ex0,Math.min(ye,zoneY),pw,Math.abs(zoneY-ye));
     ctx.save();
-    ctx.strokeStyle=rgba(dark?'#b2b5be':'#787b86',Math.max(0.7,p.lineOpacity*0.85));
-    ctx.lineWidth=1.2;
+    ctx.strokeStyle=rgba(dark?'#b2b5be':'#787b86',Math.max(0.75,p.lineOpacity*0.9));
+    ctx.lineWidth=1.3;
     ctx.setLineDash([4,4]);
     ctx.beginPath();ctx.moveTo(ex0,ye);ctx.lineTo(ex1,ey1);ctx.stroke();
+    ctx.setLineDash([]);
+    const ang=Math.atan2(ey1-ye,ex1-ex0),alen=7;
+    if(Math.hypot(ex1-ex0,ey1-ye)>8){
+     ctx.beginPath();
+     ctx.moveTo(ex1-Math.cos(ang-0.5)*alen,ey1-Math.sin(ang-0.5)*alen);
+     ctx.lineTo(ex1,ey1);
+     ctx.lineTo(ex1-Math.cos(ang+0.5)*alen,ey1-Math.sin(ang+0.5)*alen);
+     ctx.stroke();
+    }
     ctx.restore();
    }
   }
   if(!s.selected&&!p.showAlways){ctx.restore();return;}
   const pct=v=>s.entry?short(v/Math.abs(s.entry)*100)+'%':'—';
-  const money=v=>v!=null?' · $'+short(v):'';
   const distance=info.measurement,units=distance.unit;
-  const distanceText=value=>short(value,units==='pips'?2:8);
-  const riskText=`Stop: ${distanceText(distance.risk)} ${units} · ${textPrice(s.sl)}`+(p.compact?'':` · ${pct(info.risk)}${money(info.riskMoney)}${info.riskPercent!=null?' ('+short(info.riskPercent)+'%)':''}`);
-  const rewardText=`Target: ${distanceText(distance.reward)} ${units} · ${textPrice(s.tp)}`+(p.compact?'':` · ${pct(info.reward)}${money(info.rewardMoney)}`);
-  const state=['Target hit','Stop hit'].includes(o.status)?'Closed P&L':o.status==='Open'?'Open P&L':o.status||'Waiting';
-  const center=`${state}${o.pnl!=null?': '+distanceText(distance.pnl)+' '+units:''} · R/R ${short(r)}${info.quantity?' · Lot '+short(info.quantity,3):''}${money(info.pnlMoney)}`;
-  const rows=[{text:rewardText,color:p.targetColor,y:yt,side:yt<ye?-1:1},{text:center,color:'#434651',y:ye,side:0},{text:riskText,color:p.stopColor,y:ys,side:ys<ye?-1:1}];
+  const distanceText=value=>short(value,units==='pips'?1:2);
+  const priceDelta=v=>Number.isFinite(v)?textPrice(Math.abs(v)):'—';
+  const stopBal=info.accountSize!=null&&info.riskMoney!=null?`, Amount: ${short(Math.max(0,info.accountSize-info.riskMoney))}`:'';
+  const tgtBal=info.accountSize!=null&&info.rewardMoney!=null?`, Amount: ${short(info.accountSize+info.rewardMoney)}`:'';
+  const stopAmt=info.riskMoney!=null?`, Risk: -$${short(info.riskMoney)}${stopBal}`:'';
+  const tgtAmt=info.rewardMoney!=null?`, Profit: +$${short(info.rewardMoney)}${tgtBal}`:'';
+  const riskText=`Stop: ${priceDelta(info.risk)} (${pct(info.risk)}) ${distanceText(distance.risk)}`+(p.compact?'':`${stopAmt}`);
+  const rewardText=`Target: ${priceDelta(info.reward)} (${pct(info.reward)}) ${distanceText(distance.reward)}`+(p.compact?'':`${tgtAmt}`);
+  const state=o.status==='Target hit'?'Closed PnL':o.status==='Stop hit'?'Closed PnL':o.status==='Open'?'Open PnL':o.status||'Waiting';
+  const centerCol=(o.status==='Target hit'||(o.status==='Open'&&(o.pnl??0)>=0))?p.targetColor:(o.status==='Stop hit'||(o.status==='Open'&&(o.pnl??0)<0))?p.stopColor:'#434651';
+  const pnlMoneyStr=info.pnlMoney!=null?` (${info.pnlMoney>=0?'+$':'-$'}${short(Math.abs(info.pnlMoney))})`:'';
+  const center=`${state}${o.pnl!=null?': '+priceDelta(o.pnl):''}${info.quantity?', Lot '+short(info.quantity,3):''}${pnlMoneyStr}\nRisk/reward ratio: ${short(r)}`;
+  const rows=[{text:rewardText,color:p.targetColor,y:yt,side:yt<ye?-1:1},{text:center,color:centerCol,y:ye,side:0},{text:riskText,color:p.stopColor,y:ys,side:ys<ye?-1:1}];
   if(info.missing.length)rows.push({text:'Sizing needs '+info.missing.join(', '),color:'#6b5b24',y:ye+45,side:1});
   if(info.warnings.length)rows.push({text:info.warnings.join(' · '),color:'#8d4b25',y:ye+66,side:1});
-  ctx.font='11px -apple-system,Segoe UI,Arial,sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
-  const padding=7,rowHeight=19,maxWidth=Math.max(60,Math.min(380,plotRight-12));
-  // Word-wrap instead of hiding values with ellipses. Place labels away from
-  // selected handles and resolve collisions with every earlier label.
+  ctx.font='600 11px -apple-system,Segoe UI,Arial,sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
+  const padding=8,rowHeight=19,maxWidth=Math.max(60,Math.min(410,plotRight-12));
   const placed=[];
   for(const row of rows){
-   const words=row.text.split(' '),lines=[];let line='';
-   for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>maxWidth-2*padding){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);
-   const w=Math.min(maxWidth,Math.max(45,...lines.map(t=>ctx.measureText(t).width+padding*2))),h=lines.length*rowHeight;
+   const lines=[];
+   for(const para of String(row.text).split('\n')){
+    const words=para.split(' ');let line='';
+    for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>maxWidth-2*padding){lines.push(line);line=word;}else line=next;}
+    if(line)lines.push(line);
+   }
+   const w=Math.min(maxWidth,Math.max(45,...lines.map(t=>ctx.measureText(t).width+padding*2))),h=lines.length*rowHeight+4;
    let lx=(left+right-w)/2,ly=row.side<0?row.y-h-9:row.side>0?row.y+9:row.y-h/2;
    if(row.side===0){if(right+w+14<plotRight)lx=right+12;else if(left-w-14>0)lx=left-w-12;else ly=ye+10;}
    lx=Math.max(4,Math.min(plotRight-w-4,lx));ly=Math.max(3,Math.min(plotBottom-h-3,ly));
    const collides=(x,y)=>placed.some(b=>x<b.x+b.w+3&&x+w+3>b.x&&y<b.y+b.h+3&&y+h+3>b.y);
    if(collides(lx,ly)){let found=false;for(let n=1;n<60&&!found;n++){for(const sign of [1,-1]){const y=ly+sign*n*(rowHeight+3);if(y>=3&&y+h<=plotBottom-3&&!collides(lx,y)){ly=y;found=true;break;}}}}
-   placed.push({x:lx,y:ly,w,h});ctx.fillStyle=row.color;ctx.fillRect(lx,ly,w,h);ctx.fillStyle='#fff';
-   lines.forEach((line,i)=>ctx.fillText(line,lx+padding,ly+rowHeight*(i+.5)));
+   placed.push({x:lx,y:ly,w,h});
+   ctx.fillStyle=row.color;
+   if(typeof ctx.roundRect==='function'){ctx.beginPath();ctx.roundRect(lx,ly,w,h,5);ctx.fill();}
+   else ctx.fillRect(lx,ly,w,h);
+   ctx.fillStyle='#fff';
+   lines.forEach((line,i)=>ctx.fillText(line,lx+padding,ly+2+rowHeight*(i+.5)));
   }
   ctx.restore();
   // Draw price tags in the scale margin after restoring the pane clip.

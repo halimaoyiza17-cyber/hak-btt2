@@ -1,6 +1,6 @@
 {
-  "build_id": "e13c911ff6545cb9b3e6d3bd0a77ede0319e59c7e6fbae9ad2e8a55f7bccea26",
-  "published_at": 1798356036,
+  "build_id": "2035f0bda8012fa2c5264fb61627f7b89c23f086e0dc75109c52a5f1a51e99ac",
+  "published_at": 1798357639,
   "files": {
     "btt-time.js": {
       "sha256": "6280d4e1a4c3012de94b493abb9190a36884f0b4b069fae930f72d750aced62e",
@@ -23,8 +23,8 @@
       "size": 7758
     },
     "btt2-positions.js": {
-      "sha256": "a535f354aed36b093c158e9a5c9c7f2858453ac34c24d31ccd0a3add2d780523",
-      "size": 16700
+      "sha256": "8839b2c306c183457a4291599931c22c0752429b7521d5753b0fe7ef49510406",
+      "size": 17908
     },
     "btt2-split.js": {
       "sha256": "22dca7487b6e8d188f763edd16a61a23fb42b4fa8aec7493b10e35a59b209724",
@@ -35,8 +35,8 @@
       "size": 32842
     },
     "btt2-workspace.js": {
-      "sha256": "ff125973d2cb454157f25d2bdbd8d4b2dba798896eafe1dacbcf5cc720285409",
-      "size": 74871
+      "sha256": "55c2fe08d9aedb927456f8d30e71b6e9eaa2a89030a226520f619ed9c6f93274",
+      "size": 76564
     },
     "confirmed-ranges.js": {
       "sha256": "8ce857233620aafc21c18442ad9faf67380d77ced73492e5b6e9bcc7971619d8",
@@ -59,8 +59,8 @@
       "size": 397682
     },
     "index.html": {
-      "sha256": "340a6449e47f42e3d8fc11f2b2e0c97331344028f8a5edac539c76b3c6efc323",
-      "size": 268946
+      "sha256": "2a8aae1ed55a722b3f9a9caa4b8949fd2a450f5d8f1706825452d55a1c506235",
+      "size": 268949
     },
     "list-order.js": {
       "sha256": "2065099fa07ec5d88a5172774f761702192d6226e13397f26595fb06b8fac468",
@@ -79,7 +79,7 @@
       "size": 2457
     },
     "sw.js": {
-      "sha256": "d304b07180cafab8d6c66061785f447b15f2dcc0546415baa833f075b14b0cb7",
+      "sha256": "704736688cf56fbb06f7e1a85bcd9cb8ab3ea703ddf184ad603e728ab7791954",
       "size": 3971
     },
     "vendor/LICENSE-lightweight-charts.txt": {

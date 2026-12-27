@@ -229,6 +229,11 @@
  #replaybar button,#speedSel{min-height:36px}
 }
 
+#body.has-dock-collapsed{}
+body.btt2-subpane #splash,body.btt2-subpane #topbar,body.btt2-subpane #leftToolbar,body.btt2-subpane #rightDock,body.btt2-subpane #utilityRail,body.btt2-subpane #replaybar,body.btt2-subpane #debugBadge,body.btt2-subpane #phoneToolStrip,body.btt2-subpane #chartHeader,body.btt2-subpane #btt2UpdateBanner,body.btt2-subpane #phoneWatchSearch{display:none!important}
+body.btt2-subpane #body{display:flex!important;flex:1 1 100%!important;height:100dvh!important}
+body.btt2-subpane #chartStage{width:100%!important;height:100%!important}
+body.btt2-subpane #chartArea{width:100%!important;height:100%!important}
 </style>
 <link rel="stylesheet" href="btt2-workspace.css?v=4">
 </head>
@@ -322,7 +327,7 @@
 
 <script src="btt-time.js?v=20261210-weekdays"></script>
 <script src="position-tools.js?v=20261222"></script>
-<script src="btt2-instruments.js?v=1"></script>
+<script src="btt2-instruments.js?v=2"></script>
 <script src="list-order.js?v=20261024"></script>
 <script src="confirmed-ranges.js?v=original-20261018"></script>
 <script>
@@ -339,6 +344,12 @@
  *
  * Source of truth is ALWAYS unix timestamp + price. Never candle index, never pixels.
  */
+const _BTT_PANE_PARAM = Number(new URLSearchParams(location.search).get("pane")) || 1;
+window.BTT2_PANE_ID = _BTT_PANE_PARAM;
+window.BTT2_IS_SUBPANE = _BTT_PANE_PARAM > 1;
+if (window.BTT2_IS_SUBPANE && typeof document !== "undefined") {
+  document.body.classList.add("btt2-subpane");
+}
 const LOG = (...a) => console.log("[BTT]", ...a);
 
 // ═══════════════════════════════════════════════════════════
@@ -1203,7 +1214,7 @@ function restoreReplayForSymbol(symbol, section) {
 
 /** Remember pair / TF / section / replay / chart view across phone close */
 const Session = {
-  KEY: "btt2_session_v1",
+  KEY: window.BTT2_IS_SUBPANE ? ("btt2_pane_session_v1_" + window.BTT2_PANE_ID) : "btt2_session_v1",
   save() {
     if (app._restoringSession) return;
     try {
@@ -4238,7 +4249,10 @@ function makeWlItem(symbol, sec) {
     div.appendChild(checkEl);
   }
   // Every list: isolated per pair inside that section (no cross-pair clock copy)
-  div.onclick = () => setSymbolTf(symbol, app.tf.key, { clockMode: "isolated", section });
+  div.onclick = () => {
+    if (window.BTT2Split?.routeWatchlistClick?.(symbol, section)) return;
+    setSymbolTf(symbol, app.tf.key, { clockMode: "isolated", section });
+  };
   div.oncontextmenu = (e) => {
     e.preventDefault();
     showWlMenu(e.clientX, e.clientY, symbol, section);
@@ -4430,7 +4444,10 @@ function buildTfButtons() {
   TIMEFRAMES.forEach(tf => {
     const b = document.createElement("button");
     b.className = "tf-btn"; b.textContent = tf.label; b.dataset.tf = tf.key;
-    b.onclick = () => setSymbolTf(app.symbol, tf.key);
+    b.onclick = () => {
+      if (window.BTT2Split?.routeTfClick?.(tf.key)) return;
+      setSymbolTf(app.symbol, tf.key);
+    };
     el.appendChild(b);
   });
 }
@@ -5585,13 +5602,19 @@ function firstAvailableChart(files) {
   }
   return null;
 }
+Object.assign(window, {
+  BTT2_APP: app, Theme, Store, Coords, Renderer, Interaction, CursorUI, TemplateStore, FavStore, BtWeekLock, HaksRanges,
+  activePriceSeries, applyChartType, setSymbolTf, replayNamespace,
+  startReplayAt, exitReplay, syncReplayBarIndexFromClock, syncReplayFineIndexFromClock, renderReplayFrame
+});
+try { Object.defineProperty(window, "app", { value: app, configurable: true, writable: true }); } catch (_) {}
 </script>
-<script src="btt2-drawings.js?v=6"></script>
-<script src="btt2-positions.js?v=7"></script>
-<script src="btt2-workspace.js?v=9"></script>
-<script src="btt2-phone.js?v=7"></script>
-<script src="btt2-challenge.js?v=1"></script>
-<script src="btt2-split.js?v=1"></script>
+<script src="btt2-drawings.js?v=7"></script>
+<script src="btt2-positions.js?v=8"></script>
+<script src="btt2-workspace.js?v=10"></script>
+<script src="btt2-phone.js?v=8"></script>
+<script src="btt2-challenge.js?v=3"></script>
+<script src="btt2-split.js?v=3"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}

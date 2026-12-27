@@ -24,7 +24,7 @@
   const label=document.createElement('button');label.id='symbolLabel';label.type='button';label.title='Search local symbols';label.setAttribute('aria-label','Search symbols');label.textContent=$('symbolLabel').textContent;$('symbolLabel').replaceWith(label);label.onclick=symbolSearch;
   const spacer=document.createElement('div');spacer.id='workspaceSpacer';$('btnChartType').after(button('btnUndo','Undo drawing edit','undo','top-action'),button('btnRedo','Redo drawing edit','redo','top-action'));$('btnUndo').onclick=()=>D.undo();$('btnRedo').onclick=()=>D.redo();
   $('btnRefreshData').before(spacer);const save=document.createElement('span');save.id='btt2Save';save.textContent='Saved locally';spacer.after(save);const shotButton=button('btnScreenshot','Screenshot chart (PNG)','camera','top-action');shotButton.onclick=captureChartScreenshot;const exportButton=button('btnExportWorkspace','Workspace backup and settings','export','top-action');$('btnTheme').after(shotButton,exportButton);exportButton.onclick=()=>anchored([{label:'Offline data & mode…',icon:'import',run:openOfflineModal},{label:'Export workspace backup',icon:'export',run:exportWorkspace},{label:'Import workspace backup…',icon:'import',run:importWorkspace},'-',{label:'Chart settings',icon:'settings',run:chartSettings},{label:'Keyboard shortcuts',icon:'help',run:help}],exportButton);
-  $('btnChartType').onclick=()=>anchored([{label:'Candles',icon:'candles',active:app.chartType==='candles',run:()=>applyChartType('candles')},{label:'Line',icon:'line',active:app.chartType==='line',run:()=>applyChartType('line')}],$('btnChartType'),'Chart type');
+  $('btnChartType').onclick=()=>anchored([{label:'Candles',icon:'candles',active:app.chartType==='candles',run:()=>{if(window.BTT2Split?.getActivePane?.()>1)window.BTT2Split.sendActive('setChartType','candles');else applyChartType('candles');}},{label:'Line',icon:'line',active:app.chartType==='line',run:()=>{if(window.BTT2Split?.getActivePane?.()>1)window.BTT2Split.sendActive('setChartType','line');else applyChartType('line');}}],$('btnChartType'),'Chart type');
   $('btnHaksAnalysis').title='Show or hide confirmed untouched ranges';$('btnHaksAnalysis').setAttribute('aria-label','Toggle HAKS confirmed ranges');
   const dock=document.createElement('aside');dock.id='rightDock';dock.setAttribute('aria-label','Chart side panel');dock.innerHTML='<div id="dockResize" role="separator" aria-label="Resize side panel" tabindex="0"></div><div id="dockTabs"><button data-dock="watchlist">Watchlist</button><button data-dock="objects">Object tree</button><button id="dockClose" aria-label="Close side panel">×</button></div><div id="watchCaption" class="watch-caption"><strong>Your markets</strong><span>LOCAL HISTORY</span></div>';$('body').append(dock);dock.append($('watchlist'),$('objectTree'));const details=document.createElement('div');details.id='symbolDetails';dock.append(details);
   const rail=document.createElement('nav');rail.id='utilityRail';rail.setAttribute('aria-label','Workspace panels');for(const [mode,label,ic] of [['watchlist','Watchlist','list'],['objects','Object tree','layers']]){const b=button('rail-'+mode,label,ic);b.dataset.dock=mode;b.onclick=()=>toggleDock(mode);rail.append(b);}const settings=button('rail-settings','Chart settings','settings');settings.onclick=()=>anchored([{label:'Chart settings',run:chartSettings},{label:'Refresh local data',run:()=>$('btnRefreshData').click()},{label:'Export workspace backup',run:exportWorkspace},{label:'Import workspace backup…',run:importWorkspace}],settings,'Workspace');rail.append(settings);const fit=button('rail-fit','Reset chart view','fit');fit.onclick=resetView;rail.append(fit);const info=button('rail-help','Keyboard shortcuts','help','rail-bottom');info.onclick=help;rail.append(info);$('body').append(rail);
@@ -70,7 +70,7 @@
   const chartType=$('btnChartType');chartType.innerHTML=icon(app.chartType==='line'?'line':'candles');chartType.setAttribute('aria-label','Chart type: '+app.chartType);chartType.title='Chart type: '+app.chartType;
   $('btt2Timezone').value=chartTimezone;$('followReplay').classList.toggle('active',!!window.BTT2Replay?.follow);$('followReplay').setAttribute('aria-pressed',String(!!window.BTT2Replay?.follow));
   $('btnPlayPause').innerHTML=icon(app.replay.playing?'pause':'play');
-  if(!$('tfMore')){const more=button('tfMore','Choose chart interval','chevron');more.onclick=()=>anchored(TIMEFRAMES.map(t=>({label:({'1d':'1 day','1w':'1 week','1mo':'1 month','3mo':'3 months'})[t.key]||t.label,active:app.tf.key===t.key,run:()=>setSymbolTf(app.symbol,t.key)})),more,'Chart interval');$('tfButtons').append(more);}
+  if(!$('tfMore')){const more=button('tfMore','Choose chart interval','chevron');more.onclick=()=>anchored(TIMEFRAMES.map(t=>({label:({'1d':'1 day','1w':'1 week','1mo':'1 month','3mo':'3 months'})[t.key]||t.label,active:(window.BTT2Split?.getActivePaneState?.()?.tfKey||app.tf.key)===t.key,run:()=>{if(!window.BTT2Split?.routeTfClick?.(t.key))setSymbolTf(app.symbol,t.key);}})),more,'Chart interval');$('tfButtons').append(more);}
   document.querySelectorAll('#tfButtons .tf-btn').forEach(b=>b.setAttribute('aria-label','Interval '+b.textContent.trim()));syncSelection();
  }
  function opacitySpecs(s){
@@ -152,7 +152,7 @@
  function duplicate(s){if(!s)return;mutate('Duplicate drawing',()=>{const copy=clone(s);delete copy.id;copy.name=(s.name||names[s.type]||s.type)+' copy';const d=Math.max(1,Coords.barSecs());copy.points=copy.points.map(p=>({...p,time:p.time+d*2}));if(copy.endTime)copy.endTime+=d*2;delete copy.observationId;Store.add(copy);Renderer.render();});}
  function contextMenu(s,x,y,point){if(s){menu([{label:names[s.type]||s.type,disabled:true},'-',{label:'Settings…',icon:'settings',run:()=>openStylePanel(s)},{label:s.locked?'Unlock':'Lock',icon:s.locked?'unlock':'lock',run:()=>mutate('Toggle lock',()=>{s.locked=!s.locked;Store.save();})},{label:'Duplicate',icon:'copy',key:'Ctrl D',run:()=>duplicate(s)},{label:s.visible===false?'Show':'Hide',icon:'eye',run:()=>mutate('Toggle visibility',()=>{s.visible=s.visible===false;Store.save();})},'-',{label:'Bring to front',run:()=>mutate('Reorder drawing',()=>{Store.items=Store.items.filter(v=>v.id!==s.id).concat(s);Store.save();})},{label:'Send to back',run:()=>mutate('Reorder drawing',()=>{Store.items=[s,...Store.items.filter(v=>v.id!==s.id)];Store.save();})},'-',{label:'Remove',icon:'trash',danger:true,key:'Delete',run:()=>{Store.remove(s.id);Renderer.render();}}],x,y,'Drawing');}else{const text=point?.price!=null?formatPrice(point.price):'';menu([{label:'Reset chart view',icon:'fit',key:'Alt R',run:resetView},{label:'Undo',icon:'undo',disabled:!D.state().canUndo,key:'Ctrl Z',run:()=>D.undo()},{label:'Redo',icon:'redo',disabled:!D.state().canRedo,key:'Ctrl Shift Z',run:()=>D.redo()},'-',...(text?[{label:'Copy price '+text,run:()=>navigator.clipboard?.writeText(text).then(()=>toast('Price copied')).catch(()=>toast(text))},{label:'Horizontal line at '+text,icon:'hline',run:()=>{Store.add({type:'hline',points:[point]});Renderer.render();}}]:[]),{label:'Object tree',icon:'layers',run:()=>setDock('objects')},{label:'Chart settings…',icon:'settings',run:chartSettings},'-',{label:'Remove all drawings',icon:'trash',danger:true,disabled:!Store.items.length,run:()=>{Store.clear();Renderer.render();}}],x,y,'Chart');}}
  function resetView(){app.chart?.priceScale('right').applyOptions({autoScale:true});if(app.fullData.length)centerOnBar(app.replay.active?app.replay.barIndex:app.fullData.length-1,100);Renderer.render();toast('Chart view reset');}
- function symbolSearch(){const r=$('symbolLabel').getBoundingClientRect();const el=menu([],r.left,r.bottom+5,'Local symbols');el.style.width='300px';const input=document.createElement('input');input.type='search';input.placeholder='Search symbol…';input.setAttribute('aria-label','Search local symbols');const results=document.createElement('div');results.className='symbol-results';el.append(input,results);const fill=()=>{results.replaceChildren();for(const symbol of PAIRS.filter(s=>s.toLowerCase().includes(input.value.toLowerCase()))){const b=document.createElement('button');b.type='button';b.textContent=symbol;b.onclick=()=>{dismissMenu();setSymbolTf(symbol,app.tf.key,{section:'pairs'});};results.append(b);}};input.oninput=fill;input.onkeydown=e=>{if(e.key==='Enter')results.querySelector('button')?.click();};fill();input.focus();}
+ function symbolSearch(){const r=$('symbolLabel').getBoundingClientRect();const el=menu([],r.left,r.bottom+5,'Local symbols');el.style.width='300px';const input=document.createElement('input');input.type='search';input.placeholder='Search symbol…';input.setAttribute('aria-label','Search local symbols');const results=document.createElement('div');results.className='symbol-results';el.append(input,results);const fill=()=>{results.replaceChildren();for(const symbol of PAIRS.filter(s=>s.toLowerCase().includes(input.value.toLowerCase()))){const b=document.createElement('button');b.type='button';b.textContent=symbol;b.onclick=()=>{dismissMenu();if(!window.BTT2Split?.routeWatchlistClick?.(symbol,'pairs'))setSymbolTf(symbol,app.tf.key,{section:'pairs'});};results.append(b);}};input.oninput=fill;input.onkeydown=e=>{if(e.key==='Enter')results.querySelector('button')?.click();};fill();input.focus();}
  function wireObjectTree(){const original=ObjectTree.render;ObjectTree.render=function(){original.call(this);$('objectList').querySelectorAll('.object-row').forEach(row=>{const s=Store.get(+row.dataset.id);if(!s)return;const name=row.querySelector('.obj-name');name.textContent=s.name||s.text||names[s.type]||s.type;row.onclick=e=>{if(e.target.closest('button,input'))return;Store.select(s.id);Interaction.mode='selected';Renderer.render();};row.ondblclick=e=>{if(e.target.closest('button,input'))return;openStylePanel(s);};row.oncontextmenu=e=>{e.preventDefault();Store.select(s.id);contextMenu(s,e.clientX,e.clientY);};const lock=button('','Lock or unlock '+(s.name||names[s.type]),s.locked?'lock':'unlock');lock.onclick=e=>{e.stopPropagation();mutate('Toggle lock',()=>{s.locked=!s.locked;Store.save();});};row.insertBefore(lock,row.querySelector('button'));});};}
  // Paint optional trend annotations from the same anchors as its hit geometry.
  const renderShape=Renderer.drawShape;
@@ -216,7 +216,7 @@
    }
   }updateSummary();
   }
-  function updateSummary(){const el=$('positionSummary');if(!el)return;const info=P.statistics(s);el.textContent=(info.measurement?'Stop: '+info.measurement.risk.toFixed(1)+' '+info.measurement.unit+' · Target: '+info.measurement.reward.toFixed(1)+' '+info.measurement.unit+' · ':'')+'Reward / risk: '+(Number.isFinite(info.rr)?info.rr.toFixed(2):'—')+' · Quantity: '+(info.quantity!=null?info.quantity.toFixed(4):'—')+(info.riskMoney!=null?' · Risk: '+info.riskMoney.toFixed(2)+' '+info.currency:'')+(info.rewardMoney!=null?' · Reward: '+info.rewardMoney.toFixed(2)+' '+info.currency:'')+(info.missing.length?' · Needs: '+info.missing.join(', '):'')+(info.warnings.length?' · '+info.warnings.join(' · '):'');}
+  function updateSummary(){const el=$('positionSummary');if(!el)return;const info=P.statistics(s);el.textContent=(info.measurement?'Stop: '+info.measurement.risk.toFixed(1)+' '+info.measurement.unit+(info.riskTicks?' ('+info.riskTicks+' ticks)':'')+' · Target: '+info.measurement.reward.toFixed(1)+' '+info.measurement.unit+(info.rewardTicks?' ('+info.rewardTicks+' ticks)':'')+' · ':'')+'R/R: '+(Number.isFinite(info.rr)?info.rr.toFixed(2):'—')+' · Lot: '+(info.quantity!=null?info.quantity.toFixed(3).replace(/0$/,''):'—')+(info.riskMoney!=null?' · Risk: $'+info.riskMoney.toFixed(2):'')+(info.rewardMoney!=null?' · Reward: $'+info.rewardMoney.toFixed(2):'')+(info.missing.length?' · Needs: '+info.missing.join(', '):'')+(info.warnings.length?' · '+info.warnings.join(' · '):'');}
   function valid(){
    if(s.points.some(p=>!Number.isFinite(p.time)||!Number.isFinite(p.price)))return 'Enter valid point coordinates.';
    if(s.style.width!=null&&!(s.style.width>=1&&s.style.width<=8))return 'Line width must be between 1 and 8.';
@@ -309,9 +309,58 @@
   },{cancel:()=>{ctrl?.abort();closeProperties(false);},buttons:[{spacer:true},{label:'Close',primary:true,run:()=>{ctrl?.abort();closeProperties(true);}}]});
   properties={...dialog,drawing:false};
  }
+ async function saveScreenshotCanvas(cap){
+  if(!cap||!cap.canvas){toast('Chart not ready');return;}
+  const sym=String(cap.symbol||app.symbol||'CHART'),tfLabel=String(cap.tfLabel||app.tf?.label||app.tf?.key||'');
+  const safeSym=sym.replace(/[^a-z0-9_+-]+/gi,'_');
+  const safeTf=tfLabel.replace(/[^a-z0-9_+-]+/gi,'_');
+  const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+  const fileName=`${safeSym}_${safeTf}_${stamp}.png`;
+  const blob=await new Promise(resolve=>cap.canvas.toBlob(resolve,'image/png'));
+  if(!blob){toast('Could not create screenshot');return;}
+  if(typeof window.showSaveFilePicker==='function'){
+   try{
+    const handle=await window.showSaveFilePicker({suggestedName:fileName,types:[{description:'PNG Image',accept:{'image/png':['.png']}}]});
+    const writable=await handle.createWritable();
+    await writable.write(blob);await writable.close();
+    toast(`Saved ${fileName} ✓`);
+    return;
+   }catch(err){
+    if(err?.name==='AbortError')return;
+   }
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=fileName;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  toast(`Saved ${fileName} ✓`);
+ }
  async function captureChartScreenshot(){
+  if(window.BTT2Split&&window.BTT2Split.getCount&&window.BTT2Split.getCount()>1){
+   const st=window.BTT2Split.getActivePaneState?.()||{symbol:'Active',tfLabel:''};
+   const shade=document.createElement('div');shade.className='dialog-shade btt2-ui';
+   shade.innerHTML=`<div class="btt-dialog" role="dialog" aria-label="Screenshot Options" style="max-width:360px">
+    <div class="dialog-header"><h2>Screenshot Chart</h2><button type="button" id="shotCloseX">×</button></div>
+    <div class="dialog-content">
+     <p style="margin:0 0 12px;font-size:13px">Choose what to screenshot:</p>
+     <div style="display:flex;flex-direction:column;gap:8px">
+      <button type="button" class="primary" id="shotAllBtn" style="min-height:42px;text-align:left;padding:8px 12px">📷 All Split Charts Together (${window.BTT2Split.getCount()} screens)</button>
+      <button type="button" id="shotActiveBtn" style="min-height:42px;text-align:left;padding:8px 12px;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:6px;cursor:pointer">🎯 Active Screen Only (${esc(st.symbol)} · ${esc(st.tfLabel)})</button>
+     </div>
+    </div>
+    <div class="dialog-footer"><div class="spacer"></div><button type="button" id="shotCancelBtn">Cancel</button></div>
+   </div>`;
+   document.body.appendChild(shade);
+   const close=()=>shade.remove();
+   shade.querySelector('#shotCloseX').onclick=close;
+   shade.querySelector('#shotCancelBtn').onclick=close;
+   shade.querySelector('#shotAllBtn').onclick=async()=>{close();const cap=await window.BTT2Split.captureCombined();await saveScreenshotCanvas(cap);};
+   shade.querySelector('#shotActiveBtn').onclick=async()=>{close();const cap=await window.BTT2Split.captureActive();await saveScreenshotCanvas(cap);};
+   return;
+  }
   const area=$('chartArea'),overlay=$('drawCanvas');
   if(!area||!app.chart){toast('Chart not ready');return;}
+  const cap=window.BTT2Split?.captureOwnPaneCanvas?.({withTag:true});
+  if(cap){await saveScreenshotCanvas(cap);return;}
   const w=area.clientWidth,h=area.clientHeight;
   if(w<20||h<20)return;
   const dpr=Math.min(2,window.devicePixelRatio||1);
@@ -348,28 +397,7 @@
   c.fillStyle=dark?'#e2e8f0':'#131722';
   c.textBaseline='middle';c.fillText(tag,19,23);
   c.restore();
-
-  const safeSym=sym.replace(/[^a-z0-9_-]+/gi,'_');
-  const safeTf=tfLabel.replace(/[^a-z0-9_-]+/gi,'_');
-  const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
-  const fileName=`${safeSym}_${safeTf}_${stamp}.png`;
-  const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
-  if(!blob){toast('Could not create screenshot');return;}
-  if(typeof window.showSaveFilePicker==='function'){
-   try{
-    const handle=await window.showSaveFilePicker({suggestedName:fileName,types:[{description:'PNG Image',accept:{'image/png':['.png']}}]});
-    const writable=await handle.createWritable();
-    await writable.write(blob);await writable.close();
-    toast(`Saved ${fileName} ✓`);
-    return;
-   }catch(err){
-    if(err?.name==='AbortError')return;
-   }
-  }
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download=fileName;document.body.append(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1500);
-  toast(`Saved ${fileName} ✓`);
+  await saveScreenshotCanvas({canvas:out,symbol:sym,tfLabel});
  }
  function exportWorkspace(){const storage={};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith('btt2'))storage[key]=localStorage.getItem(key);}const blob=new Blob([JSON.stringify({format:'BTT2-workspace',version:1,created:new Date().toISOString(),storage},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='BTT-2-workspace-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Workspace backup exported');}
  function importWorkspace(){const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{try{const file=input.files[0];if(!file||file.size>15*1024*1024)throw Error('Choose a workspace JSON smaller than 15 MB.');const p=JSON.parse(await file.text());if(p.format!=='BTT2-workspace'||p.version!==1||!p.storage||typeof p.storage!=='object')throw Error('This is not a BTT 2 workspace backup.');const entries=Object.entries(p.storage);if(entries.some(([k,v])=>!k.startsWith('btt2')||typeof v!=='string'))throw Error('Invalid storage values in backup.');const backup={};for(const[k]of entries)backup[k]=localStorage.getItem(k);try{for(const[k,v]of entries)localStorage.setItem(k,v);}catch(e){for(const[k,v]of Object.entries(backup))v==null?localStorage.removeItem(k):localStorage.setItem(k,v);throw e;}toast('Backup imported. Reloading workspace…');setTimeout(()=>location.reload(),500);}catch(e){toast(e.message);}};input.click();}

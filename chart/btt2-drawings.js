@@ -32,14 +32,35 @@
     emit('btt2-selection',{id:Store.selectedId,shape:Store.selected()||null});
   }
   function repaint() { ObjectTree?.render?.(); Renderer.render(); notify(); }
+  const syncChan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('btt2_sync_v1') : null;
   function persist() {
     try {
       const clean={};
       for(const [symbol,items] of Object.entries(Store.bySymbol))clean[symbol]=items.map(s=>({...s,selected:false}));
       localStorage.setItem(Store.KEY,JSON.stringify({bySymbol:clean,nextId:Store.nextId}));
+      try{syncChan?.postMessage({type:'store-updated',paneId:window.BTT2_PANE_ID||1});}catch(_){}
       emit('btt2-save',{ok:true,message:'Drawings saved'});return true;
     }catch(error){emit('btt2-save',{ok:false,message:'Drawings could not be saved. Browser storage may be full; keep this tab open and export your work.',error:String(error)});return false;}
   }
+  function reloadSharedStore(){
+    try{
+      const raw=localStorage.getItem(Store.KEY);if(!raw)return;
+      const parsed=JSON.parse(raw);
+      if(parsed&&parsed.bySymbol&&typeof parsed.bySymbol==='object'){
+        Store.bySymbol=parsed.bySymbol;
+        if(Number.isFinite(parsed.nextId))Store.nextId=Math.max(Store.nextId,parsed.nextId);
+        if(Store.selectedId!=null&&!Store.items.some(s=>s.id===Store.selectedId))Store.selectedId=null;
+        ObjectTree?.render?.();
+        Renderer?.render?.();
+      }
+    }catch(_){}
+  }
+  if(syncChan){
+    syncChan.addEventListener('message',ev=>{
+      if(ev?.data?.type==='store-updated'&&ev.data.paneId!==(window.BTT2_PANE_ID||1))reloadSharedStore();
+    });
+  }
+  window.addEventListener('storage',ev=>{if(ev.key===Store.KEY)reloadSharedStore();});
   function restore(snap) {
     restoring=true;
     try {
@@ -606,6 +627,7 @@
   const baseRendererRender=Renderer.render;
   Renderer.render=function(){
     baseRendererRender.apply(this,arguments);
+    try{window.BTT2Challenge?.drawChartTrades?.(canvas,canvas.getContext('2d'));}catch(_){}
     toolCrosshair.draw();
   };
   const loupeCancel=cancel;
@@ -616,6 +638,9 @@
     if(e.isPrimary===false)return;
     if(e.target?.closest?.('#settingsPopup,#objectTree,#replayPickerControls,#templateChip,#styleChip,.btt2-ui'))return;
     const p=this._pos(e);if(!inside(p.x,p.y))return;
+    if(this.tool==='cursor'&&window.BTT2Challenge?.handleChartPointer?.('down',e,p,this)){
+      e.preventDefault();e.stopPropagation();return;
+    }
     currentPointer=e;
     try{
       if(e.pointerType==='touch'&&this.tool!=='cursor'&&!this.drag&&!ReplayPicker.active){
@@ -650,6 +675,9 @@
     currentPointer=e;
     try{
       const p=this._pos(e);
+      if(window.BTT2Challenge?.handleChartPointer?.('move',e,p,this)){
+        e.preventDefault();e.stopPropagation();return;
+      }
       if(e.pointerType==='touch'&&toolCrosshair.touchState&&e.pointerId===toolCrosshair.touchState.pointerId){
         const ts=toolCrosshair.touchState,dx=p.x-ts.downX,dy=p.y-ts.downY;
         if(!ts.moved&&Math.hypot(dx,dy)>=5)ts.moved=true;
@@ -687,6 +715,9 @@
   };
   Interaction.pointerUp=function(e){
     if(e.pointerType!=='touch'&&e.button!==undefined&&e.button!==0)return;
+    if(window.BTT2Challenge?.handleChartPointer?.('up',e,this._pos(e),this)){
+      e.preventDefault();e.stopPropagation();return;
+    }
     if(this.drag?.pointerId!==undefined&&e.pointerId!==this.drag.pointerId)return;
     if(this.draft?.dragging&&this.draft.pointerId!==undefined&&e.pointerId!==this.draft.pointerId)return;
     if(touchLoupe.pointerId===null||e.pointerId===touchLoupe.pointerId)touchLoupe.hide();

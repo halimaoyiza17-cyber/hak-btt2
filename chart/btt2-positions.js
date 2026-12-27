@@ -72,16 +72,30 @@
   p.riskMode=['manual','amount','percent'].includes(p.riskMode)?p.riskMode:'manual';
   const risk=dir*(s.entry-s.sl),reward=dir*(s.tp-s.entry);
   const missing=[],warnings=[];
-  let pv=positive(p.pointValue),step=positive(p.lotSize)||sp?.lotStep||null,account=positive(p.accountSize),lev=positive(p.leverage);
+  let pv=positive(p.pointValue),step=positive(p.lotSize)||sp?.lotStep||null,account=positive(p.accountSize),lev=positive(p.leverage)||sp?.leverage||null;
   let rate=1;
+  const _appRef=typeof root.BTT2_APP!=='undefined'?root.BTT2_APP:(typeof app!=='undefined'?app:null);
+  const refTime=s.points?.[0]?.time??(_appRef?.replay?.active?_appRef.replay.clockTime:null);
   if(!pv&&sp){
    pv=sp.pointValueQuote;
    if(p.accountCurrency==='USD'&&sp.quoteCurrency&&sp.quoteCurrency!=='USD'&&I?.usdRateFor){
-    rate=I.usdRateFor(sp.quoteCurrency,sym,s.entry);
+    rate=I.usdRateFor(sp.quoteCurrency,sym,s.entry,refTime);
    }
   }
   const effectivePv=pv?(pv*rate):null;
   let quantity=positive(p.quantity),requestedRisk=null;
+  // When untouched Long/Short defaults are used and MT5/Challenge mode is active, mirror the active account sizing identically.
+  const activeSizing=p.riskMode==='manual'&&!quantity&&root.BTT2Challenge?.tradeSizingDefaults?root.BTT2Challenge.tradeSizingDefaults(sym):null;
+  if(activeSizing){
+   if(!account&&activeSizing.accountBalance>0)account=activeSizing.accountBalance;
+   if(activeSizing.mode==='risk'&&activeSizing.riskUsd>0){
+    requestedRisk=activeSizing.riskUsd;
+    const est=effectivePv&&risk>0?requestedRisk/(risk*effectivePv):0;
+    quantity=Math.max(0.01,step?Math.floor((est+step*1e-9)/step)*step:Number(est.toFixed(2)));
+   }else{
+    quantity=Math.max(0.01,activeSizing.lot||0.01);
+   }
+  }
   const validLevels=[s.entry,s.tp,s.sl,risk,reward].every(Number.isFinite)&&risk>0&&reward>0;
   if(!validLevels)warnings.push('Invalid price levels');
   if(p.riskMode!=='manual'){
@@ -91,7 +105,7 @@
    requestedRisk=p.riskMode==='percent'&&account&&amount?account*amount/100:p.riskMode==='amount'?amount:null;
    quantity=validLevels&&effectivePv&&requestedRisk?requestedRisk/(risk*effectivePv):null;
    if(quantity!=null&&!Number.isFinite(quantity)){quantity=null;warnings.push('Sizing exceeds the supported numeric range');}
-   if(quantity&&step)quantity=Math.floor((quantity+step*1e-9)/step)*step;
+   if(quantity&&step)quantity=Math.max(0.01,Math.floor((quantity+step*1e-9)/step)*step);
    if(quantity===0){quantity=null;warnings.push('Risk budget is smaller than one quantity step');}
   }
   const monetary=validLevels&&quantity&&effectivePv;
@@ -102,7 +116,9 @@
   const rewardMoney=monetary&&reward>0?reward*quantity*effectivePv:null;
   const pnlMoney=monetary&&outcome?.pnl!=null?outcome.pnl*quantity*effectivePv:null;
   const notional=monetary?Math.abs(s.entry)*quantity*effectivePv:null;
+  const tickSize=sp?.tickSize||(distance.pipSize?distance.pipSize/10:0.01);
   return {risk,reward,rr:risk>0?reward/risk:null,quantity,requestedRisk,riskMoney,rewardMoney,pnlMoney,
+   riskTicks:risk>0?Math.round(risk/tickSize):0,rewardTicks:reward>0?Math.round(reward/tickSize):0,
    measurement:distance,riskPips:distance.pipSize?distance.risk:null,rewardPips:distance.pipSize?distance.reward:null,pnlPips:distance.pipSize?distance.pnl:null,
    notional,margin:lev&&notional!=null?notional/lev:null,currency:p.accountCurrency||'USD',
    riskPercent:account&&riskMoney!=null?riskMoney/account*100:null,
@@ -177,13 +193,13 @@
   }
   if(!s.selected&&!p.showAlways){ctx.restore();return;}
   const pct=v=>s.entry?short(v/Math.abs(s.entry)*100)+'%':'—';
-  const money=v=>v!=null?' · '+short(v)+' '+info.currency:'';
+  const money=v=>v!=null?' · $'+short(v):'';
   const distance=info.measurement,units=distance.unit;
   const distanceText=value=>short(value,units==='pips'?2:8);
-  const riskText=`Stop: ${distanceText(distance.risk)} ${units} · ${textPrice(s.sl)}`+(p.compact?'':` · ${pct(info.risk)}${money(info.riskMoney)}`);
+  const riskText=`Stop: ${distanceText(distance.risk)} ${units} · ${textPrice(s.sl)}`+(p.compact?'':` · ${pct(info.risk)}${money(info.riskMoney)}${info.riskPercent!=null?' ('+short(info.riskPercent)+'%)':''}`);
   const rewardText=`Target: ${distanceText(distance.reward)} ${units} · ${textPrice(s.tp)}`+(p.compact?'':` · ${pct(info.reward)}${money(info.rewardMoney)}`);
   const state=['Target hit','Stop hit'].includes(o.status)?'Closed P&L':o.status==='Open'?'Open P&L':o.status||'Waiting';
-  const center=`${state}${o.pnl!=null?': '+distanceText(distance.pnl)+' '+units:''} · R/R ${short(r)}${info.quantity?' · Qty '+short(info.quantity,6):''}${money(info.pnlMoney)}`;
+  const center=`${state}${o.pnl!=null?': '+distanceText(distance.pnl)+' '+units:''} · R/R ${short(r)}${info.quantity?' · Lot '+short(info.quantity,3):''}${money(info.pnlMoney)}`;
   const rows=[{text:rewardText,color:p.targetColor,y:yt,side:yt<ye?-1:1},{text:center,color:'#434651',y:ye,side:0},{text:riskText,color:p.stopColor,y:ys,side:ys<ye?-1:1}];
   if(info.missing.length)rows.push({text:'Sizing needs '+info.missing.join(', '),color:'#6b5b24',y:ye+45,side:1});
   if(info.warnings.length)rows.push({text:info.warnings.join(' · '),color:'#8d4b25',y:ye+66,side:1});

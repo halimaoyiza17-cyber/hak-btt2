@@ -1051,16 +1051,16 @@
     const st = document.createElement('style');
     st.id = 'btt2Mt5Styles';
     st.textContent = `
-      #btt2Mt5Bar{position:fixed;top:52px;left:56px;z-index:180;width:min(358px,calc(100vw - 24px));background:var(--panel-2,#11151d);color:var(--text,#dfe3eb);border:1px solid var(--border,#2a3140);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.42);font:12px/1.3 -apple-system,Segoe UI,Arial,sans-serif;overflow:hidden}
+      #btt2Mt5Bar{position:fixed;top:54px;left:56px;z-index:180;width:min(362px,calc(100vw - 24px));background:color-mix(in srgb,var(--panel-2,#0d1322) 90%,transparent);backdrop-filter:blur(12px);color:var(--text,#e6ecf8);border:1px solid var(--border,rgba(148,163,184,.18));border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.48);font:12px/1.3 Inter,-apple-system,Segoe UI,Arial,sans-serif;overflow:hidden}
       #btt2Mt5Bar[hidden]{display:none!important}
-      .mt5-head{display:flex;align-items:center;gap:6px;padding:7px 9px;background:var(--panel,#171b24);border-bottom:1px solid var(--border,#2a3140);cursor:move;user-select:none}
+      .mt5-head{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--panel,#0f1626);border-bottom:1px solid var(--border,rgba(148,163,184,.16));cursor:move;user-select:none}
       .mt5-head strong{font-size:11px;letter-spacing:.02em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .mt5-head button{border:1px solid var(--border);background:none;color:var(--text);border-radius:4px;padding:2px 7px;cursor:pointer;font-size:11px;min-height:24px}
-      .mt5-body{padding:8px 9px;display:flex;flex-direction:column;gap:7px}
+      .mt5-head button{border:1px solid var(--border);background:none;color:var(--text);border-radius:6px;padding:2px 7px;cursor:pointer;font-size:11px;min-height:24px}
+      .mt5-body{padding:9px 10px;display:flex;flex-direction:column;gap:7px}
       .mt5-bs-row{display:grid;grid-template-columns:1fr 104px 1fr;gap:6px;align-items:stretch}
-      .mt5-sell,.mt5-buy{border:0;border-radius:6px;padding:7px 6px;color:#fff;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-      .mt5-sell{background:#ef4444}
-      .mt5-buy{background:#089981}
+      .mt5-sell,.mt5-buy{border:0;border-radius:8px;padding:8px 6px;color:#fff;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+      .mt5-sell{background:linear-gradient(135deg,#f43f5e,#e11d48)}
+      .mt5-buy{background:linear-gradient(135deg,#10b981,#059669)}
       .mt5-sell small,.mt5-buy small{font-weight:500;font-size:10px;opacity:.92;font-variant-numeric:tabular-nums}
       .mt5-lot-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid var(--border);border-radius:6px;padding:3px 4px;background:var(--bg)}
       .mt5-lot-step{display:flex;align-items:center;width:100%;gap:2px}

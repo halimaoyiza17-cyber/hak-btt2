@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HAK">
-<meta name="theme-color" content="#0f1218">
+<meta name="theme-color" content="#080c16">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
@@ -235,7 +235,7 @@ body.btt2-subpane #body{display:flex!important;flex:1 1 100%!important;height:10
 body.btt2-subpane #chartStage{width:100%!important;height:100%!important}
 body.btt2-subpane #chartArea{width:100%!important;height:100%!important}
 </style>
-<link rel="stylesheet" href="btt2-workspace.css?v=5">
+<link rel="stylesheet" href="btt2-workspace.css?v=6">
 </head>
 <body>
 <div id="splash"><div class="splash-card"><div class="splash-logo">BTT 2</div><div class="splash-title">A clearer <span>perspective.</span></div><div class="splash-sub">Preparing your chart workspace</div><div class="splash-candles"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i></div><div class="splash-caption">LOCAL DATA · LIMITLESS PERSPECTIVE</div></div></div>
@@ -520,19 +520,46 @@ function setPrimaryData(bars) {
 const Theme = {
   KEY: "btt2_theme_v1",
   current: localStorage.getItem("btt2_theme_v1") || "dark",
+  styleMode() {
+    try {
+      const prefs = JSON.parse(localStorage.getItem("btt2_chart_appearance") || "{}");
+      return prefs.style === "classic" ? "classic" : "obsidian";
+    } catch (_) { return "obsidian"; }
+  },
   apply(value, persist = true) {
     this.current = value === "dark" ? "dark" : "light";
-    document.body.classList.toggle("theme-dark", this.current === "dark");
     const dark = this.current === "dark";
+    const obsidian = dark && this.styleMode() !== "classic";
+    document.body.classList.toggle("theme-dark", dark);
+    document.body.classList.toggle("theme-obsidian", obsidian);
+    document.body.classList.toggle("theme-classic", dark && !obsidian);
     document.getElementById("btnTheme")?.replaceChildren(document.createTextNode(dark ? "Light" : "Dark"));
     if (persist) localStorage.setItem(this.KEY, this.current);
+    const bgCol = dark ? (obsidian ? "#080c16" : "#131722") : "#ffffff";
+    const txtCol = dark ? (obsidian ? "#e6ecf8" : "#dfe3eb") : "#131722";
+    const gridCol = dark ? (obsidian ? "rgba(148,163,184,0.06)" : "#202631") : "#eef0f3";
+    const brdCol = dark ? (obsidian ? "rgba(148,163,184,0.16)" : "#2a3140") : "#e0e3eb";
+    const crossCol = dark ? (obsidian ? "#64748b" : "#657188") : "#758696";
+    const upCol = obsidian ? "#10b981" : COLOR_UP_SOLID;
+    const dnCol = obsidian ? "#f43f5e" : COLOR_DOWN_SOLID;
     if (app.chart) app.chart.applyOptions({
-      layout: { background: { type: "solid", color: dark ? "#0f1218" : "#ffffff" }, textColor: dark ? "#dfe3eb" : "#131722" },
+      layout: { background: { type: "solid", color: bgCol }, textColor: txtCol },
       localization: { locale: "en-GB", timeFormatter: displayBarTime },
-    grid: { vertLines: { color: dark ? "#202631" : "#eef0f3" }, horzLines: { color: dark ? "#202631" : "#eef0f3" } },
-      timeScale: { borderColor: dark ? "#2a3140" : "#e0e3eb" },
-      rightPriceScale: { borderColor: dark ? "#2a3140" : "#e0e3eb" },
-      crosshair: { vertLine: { color: dark ? "#657188" : "#758696" }, horzLine: { color: dark ? "#657188" : "#758696" } },
+      grid: { vertLines: { color: gridCol }, horzLines: { color: gridCol } },
+      timeScale: { borderColor: brdCol },
+      rightPriceScale: { borderColor: brdCol },
+      crosshair: { vertLine: { color: crossCol }, horzLine: { color: crossCol } },
+    });
+    if (app.series) app.series.applyOptions({
+      upColor: upCol, downColor: dnCol,
+      borderUpColor: upCol, borderDownColor: dnCol,
+      wickUpColor: upCol, wickDownColor: dnCol,
+    });
+    if (app.developingSeries) app.developingSeries.applyOptions({
+      upColor: obsidian ? "rgba(16, 185, 129, 0.18)" : "rgba(38, 166, 154, 0.18)",
+      downColor: obsidian ? "rgba(244, 63, 94, 0.18)" : "rgba(239, 83, 80, 0.18)",
+      wickUpColor: obsidian ? "rgba(16, 185, 129, 0.18)" : "rgba(38, 166, 154, 0.18)",
+      wickDownColor: obsidian ? "rgba(244, 63, 94, 0.18)" : "rgba(239, 83, 80, 0.18)",
     });
     Renderer?.render?.();
   },
@@ -3136,7 +3163,7 @@ const OfflineData = {
 
     // Ensure app shell is also fresh in APP_CACHE (for PWA; Capacitor APK syncs via MainActivity)
     if (!IS_CAPACITOR_NATIVE) {
-      const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css?v=5","./btt-time.js?v=20261210-weekdays","./btt2-drawings.js?v=7","./btt2-phone.js?v=8","./btt2-positions.js?v=10","./btt2-instruments.js?v=3","./btt2-challenge.js?v=9","./btt2-split.js?v=8","./btt2-workspace.js?v=16","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js?v=20261231-obs1","./position-tools.js?v=20261222","./vendor/lightweight-charts.standalone.production.js"];
+      const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css?v=6","./btt-time.js?v=20261210-weekdays","./btt2-drawings.js?v=7","./btt2-phone.js?v=8","./btt2-positions.js?v=10","./btt2-instruments.js?v=3","./btt2-challenge.js?v=10","./btt2-split.js?v=8","./btt2-workspace.js?v=17","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js?v=20261231-obs1","./position-tools.js?v=20261222","./vendor/lightweight-charts.standalone.production.js"];
       await Promise.all(shellUrls.map(async u => {
         try {
           const r = await fetch(u, { cache: "no-cache", signal });
@@ -4364,6 +4391,15 @@ function makeWlItem(symbol, sec) {
   nameEl.className = "wl-name";
   nameEl.textContent = symbol;
 
+  const badgeEl = document.createElement("span");
+  let bTxt = "FX", bCls = "fx";
+  if (/XAU|XAG/i.test(symbol)) { bTxt = "GOLD"; bCls = "gold"; }
+  else if (/OIL/i.test(symbol)) { bTxt = "OIL"; bCls = "gold"; }
+  else if (/BTC|ETH|BNB|SOL/i.test(symbol)) { bTxt = "CRYPTO"; bCls = "crypto"; }
+  else if (/INDEX|VOLATILITY|JUMP|BOOM|CRASH|STEP/i.test(symbol)) { bTxt = "SYN"; bCls = "syn"; }
+  badgeEl.className = `mkt-pill mkt-${bCls}`;
+  badgeEl.textContent = bTxt;
+
   const btNs = replayNamespace(section);
   const checkEl = document.createElement("span");
   checkEl.className = "wl-bt-check";
@@ -4372,6 +4408,7 @@ function makeWlItem(symbol, sec) {
 
   div.appendChild(starEl);
   div.appendChild(nameEl);
+  div.appendChild(badgeEl);
   if (btNs === "btForex" || btNs === "btOther") {
     const lock = app.btLocks[btNs];
     if (lock && (lock.completed?.[symbol] || lock.na?.[symbol])) div.classList.add("bt-done");
@@ -5746,9 +5783,9 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
 </script>
 <script src="btt2-drawings.js?v=7"></script>
 <script src="btt2-positions.js?v=10"></script>
-<script src="btt2-workspace.js?v=16"></script>
+<script src="btt2-workspace.js?v=17"></script>
 <script src="btt2-phone.js?v=8"></script>
-<script src="btt2-challenge.js?v=9"></script>
+<script src="btt2-challenge.js?v=10"></script>
 <script src="btt2-split.js?v=8"></script>
 <script>
 (async function boot() {

@@ -468,12 +468,14 @@
       if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
     }
 
+    const curPaneId = opts?.paneId || (IS_SUBPANE ? (Number(new URLSearchParams(location.search).get('pane')) || 1) : (root.BTT2Split?.getActivePane?.() || 1));
     const placedBar = Number.isFinite(opts?.barHigh) || Number.isFinite(opts?.barLow)
       ? { high: opts?.barHigh, low: opts?.barLow }
-      : (ctx.symbol === sym ? ctx.lastBar : allVisiblePaneContexts().find(p => p.symbol === sym)?.lastBar);
+      : (ctx.symbol === sym ? ctx.lastBar : allVisiblePaneContexts().find(p => p.paneId === curPaneId && p.symbol === sym)?.lastBar || allVisiblePaneContexts().find(p => p.symbol === sym)?.lastBar);
     const trade = {
       id: 'mt5_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       shapeId: opts?.shapeId || null,
+      paneId: curPaneId,
       symbol: sym,
       side,
       entry,
@@ -652,12 +654,15 @@
 
   /** Candle Replay & Live TP/SL settlement + Equity Drawdown Check across active accounts. */
   function syncOpenTrades() {
-    if (IS_SUBPANE) return false;
+    if (IS_SUBPANE) {
+      try { root.parent?.BTT2Challenge?.syncOpenTrades?.(); } catch (_) {}
+      return false;
+    }
     const st = loadStore();
     const ctx = activeContextSymbolAndBar();
     const allPanes = allVisiblePaneContexts();
     let changed = false;
-    let notifyMsg = null;
+    const msgs = [];
 
     for (const acct of st.accounts) {
       if (acct.status !== 'active') continue;
@@ -665,7 +670,8 @@
 
       for (const tr of acct.trades) {
         if (tr.status !== 'open' && tr.status !== 'pending') continue;
-        const paneCtx = (ctx.symbol === tr.symbol && ctx.bars.length) ? ctx : allPanes.find(p => p.symbol === tr.symbol && p.bars.length);
+        const paneCtx = (tr.paneId && allPanes.find(p => p.paneId === tr.paneId && p.symbol === tr.symbol && p.bars.length))
+          || (ctx.symbol === tr.symbol && ctx.bars.length ? ctx : allPanes.find(p => p.symbol === tr.symbol && p.bars.length));
         if (paneCtx && paneCtx.bars.length) {
           const dir = tr.side === 'short' ? -1 : 1;
           const totalBars = paneCtx.bars.length;
@@ -680,7 +686,6 @@
             if (tr.status === 'pending') {
               let touched = b.low <= tr.entry && b.high >= tr.entry;
               if (touched && b.time === tr.openedBarTime) {
-                // On the exact placement bar, trigger only on fresh wick expansion beyond placement snapshot
                 const waitingDown = Number.isFinite(tr.placedPrice) ? tr.entry < tr.placedPrice : false;
                 const waitingUp = Number.isFinite(tr.placedPrice) ? tr.entry > tr.placedPrice : false;
                 if (waitingDown && Number.isFinite(tr.placedBarLow) && tr.placedBarLow <= tr.entry) {
@@ -694,6 +699,7 @@
                 }
               }
               if (touched) {
+                const isLimitOrder = Number.isFinite(tr.placedPrice) && ((dir === 1 && tr.entry < tr.placedPrice) || (dir === -1 && tr.entry > tr.placedPrice));
                 tr.status = 'open';
                 tr.openedBarTime = b.time;
                 tr.pendingFilledBarTime = b.time;
@@ -705,35 +711,33 @@
                   if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
                 }
                 changed = true;
-                notifyMsg = notifyMsg || `⚡ Pending Triggered: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} @ ${tr.entry}`;
-                if (!isFormingBar) tr.lastClosedBarTime = b.time;
-                tr.lastCheckedBarTime = b.time;
-                continue; // Check SL/TP chronologically on subsequent wick growth or next bar
-              }
-              if (!isFormingBar) tr.lastClosedBarTime = b.time;
-              tr.lastCheckedBarTime = b.time;
-              continue;
-            }
-
-            // Skip checking SL/TP against historical pre-fill extremes on the same candle
-            if (tr.pendingFilledBarTime != null && b.time === tr.pendingFilledBarTime && !isFormingBar) {
-              tr.lastClosedBarTime = b.time;
-              tr.lastCheckedBarTime = b.time;
-              continue;
-            }
-            const hitSl = tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
-            const hitTp = tr.tp != null && (dir === 1 ? b.high >= tr.tp : b.low <= tr.tp);
-            if (hitSl || hitTp) {
-              if (tr.pendingFilledBarTime != null && b.time === tr.pendingFilledBarTime) {
-                // On the fill candle itself, only trigger SL/TP if it extends past fill-time snapshot
-                const slFresh = hitSl && (dir === 1 ? b.low < (tr.placedBarLow ?? Infinity) : b.high > (tr.placedBarHigh ?? -Infinity));
-                const tpFresh = hitTp && (dir === 1 ? b.high > (tr.placedBarHigh ?? -Infinity) : b.low < (tr.placedBarLow ?? Infinity));
-                if (!slFresh && !tpFresh) {
+                msgs.push(`⚡ Pending Triggered: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} @ ${tr.entry}`);
+                // For Limit orders (SL sits further in the fill direction), check same-bar SL wick sweep immediately
+                const sameBarSl = isLimitOrder && tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
+                if (!sameBarSl) {
                   if (!isFormingBar) tr.lastClosedBarTime = b.time;
                   tr.lastCheckedBarTime = b.time;
                   continue;
                 }
+              } else {
+                if (!isFormingBar) tr.lastClosedBarTime = b.time;
+                tr.lastCheckedBarTime = b.time;
+                continue;
               }
+            }
+
+            if (tr.pendingFilledBarTime != null && b.time === tr.pendingFilledBarTime && !isFormingBar) {
+              // Allow SL wick hit even on the fill candle; skip only unconfirmed TP bounce on closed fill candle
+              const hitSlSame = tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
+              if (!hitSlSame) {
+                tr.lastClosedBarTime = b.time;
+                tr.lastCheckedBarTime = b.time;
+                continue;
+              }
+            }
+            const hitSl = tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
+            const hitTp = tr.tp != null && (dir === 1 ? b.high >= tr.tp : b.low <= tr.tp);
+            if (hitSl || hitTp) {
               const exitPx = hitSl ? tr.sl : tr.tp;
               const pnl = Number(tradePriceMoveUsd(tr, exitPx).toFixed(2));
               tr.status = hitSl ? 'loss' : 'win';
@@ -745,6 +749,9 @@
               tr.lastClosedBarTime = b.time;
               tr.lastCheckedBarTime = b.time;
               changed = true;
+              msgs.push(hitSl
+                ? `🛑 SL Hit: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} ${signedMoney(pnl)}`
+                : `✅ TP Hit: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} ${signedMoney(pnl)}`);
               break;
             }
             if (!isFormingBar) tr.lastClosedBarTime = b.time;
@@ -754,12 +761,12 @@
       }
 
       const msg = checkProgressionAndBreach(acct, ctx.refTime);
-      if (msg) { changed = true; notifyMsg = msg; }
+      if (msg) { changed = true; msgs.push(msg); }
     }
 
     if (changed) {
       saveStore(st);
-      if (notifyMsg) try { root.BTT2UI?.toast?.(notifyMsg); } catch (_) {}
+      if (msgs.length) try { root.BTT2UI?.toast?.(msgs[msgs.length - 1]); } catch (_) {}
     } else if (uiState.panelOpen) {
       renderTradeBar();
     }
@@ -783,7 +790,23 @@
   // =========================================================================
   //  ON-CHART DRAGGABLE ENTRY / SL / TP LINES & HANDLES (ALL PANES 1..5)
   // =========================================================================
-  let dragState = null; // { tradeId, field: 'sl'|'tp', startY, previewPrice }
+  let dragState = null; // { tradeId, field: 'entry'|'sl'|'tp', previewPrice, dir, entry }
+  let armedTarget = null; // { tradeId, field: 'entry'|'sl'|'tp' } — tap once to arm, second tap+drag to move
+
+  function isArmed(tr, field) {
+    return !!(armedTarget && armedTarget.tradeId === tr.id && armedTarget.field === field);
+  }
+  function drawArmHandle(ctx2d, right, y, col) {
+    ctx2d.save();
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.strokeStyle = col;
+    ctx2d.lineWidth = 2.2;
+    ctx2d.beginPath();
+    ctx2d.arc(Math.max(24, right * 0.25), y, 5.5, 0, Math.PI * 2);
+    ctx2d.fill();
+    ctx2d.stroke();
+    ctx2d.restore();
+  }
 
   function visibleChartTrades() {
     const act = activeAccount();
@@ -846,22 +869,25 @@
       }
 
       ctx2d.strokeStyle = lineCol;
-      ctx2d.lineWidth = isDragThis && dragState.field === 'entry' ? 2.2 : 1.5;
-      ctx2d.setLineDash([4, 3]);
+      const entryArm = isArmed(tr, 'entry');
+      ctx2d.lineWidth = (isDragThis && dragState.field === 'entry') || entryArm ? 2.5 : 1.5;
+      ctx2d.setLineDash(entryArm ? [] : [4, 3]);
       ctx2d.beginPath();
       ctx2d.moveTo(0, yEntry);
       ctx2d.lineTo(right, yEntry);
       ctx2d.stroke();
+      if (entryArm) drawArmHandle(ctx2d, right, yEntry, lineCol);
 
       ctx2d.setLineDash([]);
       ctx2d.font = '700 11px -apple-system,Segoe UI,Arial,sans-serif';
-      const lw = ctx2d.measureText(label).width + 14;
+      const entryLabel = entryArm ? `${label} · DRAG` : label;
+      const lw = ctx2d.measureText(entryLabel).width + 14;
       const lx = Math.max(8, right - lw - 12);
       ctx2d.fillStyle = entryCol;
       ctx2d.fillRect(lx, yEntry - 10, lw, 20);
       ctx2d.fillStyle = '#fff';
       ctx2d.textBaseline = 'middle';
-      ctx2d.fillText(label, lx + 7, yEntry);
+      ctx2d.fillText(entryLabel, lx + 7, yEntry);
 
       if (ySl == null) {
         ctx2d.fillStyle = 'rgba(242,54,69,0.9)';
@@ -880,12 +906,14 @@
         const dir = tr.side === 'short' ? -1 : 1;
         const slPnl = dir * (slPx - entryPx) * tr.lot * tr.usdPerPricePerLot;
         const slPips = Math.abs(entryPx - slPx) / (sp?.pipSize || 1);
+        const slArm = isArmed(tr, 'sl');
         ctx2d.strokeStyle = '#f23645';
-        ctx2d.lineWidth = isDragThis && dragState.field === 'sl' ? 2 : 1.3;
-        ctx2d.setLineDash([6, 4]);
+        ctx2d.lineWidth = (isDragThis && dragState.field === 'sl') || slArm ? 2.5 : 1.3;
+        ctx2d.setLineDash(slArm ? [] : [6, 4]);
         ctx2d.beginPath(); ctx2d.moveTo(0, ySl); ctx2d.lineTo(right, ySl); ctx2d.stroke();
         ctx2d.setLineDash([]);
-        const tSl = `SL ${slPx.toFixed(prec)} · ${slPips.toFixed(1)}${sp?.unit || 'p'} (${signedMoney(slPnl)})`;
+        if (slArm) drawArmHandle(ctx2d, right, ySl, '#f23645');
+        const tSl = `SL ${slPx.toFixed(prec)} · ${slPips.toFixed(1)}${sp?.unit || 'p'} (${signedMoney(slPnl)})${slArm ? ' · DRAG' : ''}`;
         const sw = ctx2d.measureText(tSl).width + 12;
         ctx2d.fillStyle = '#f23645';
         ctx2d.fillRect(Math.max(8, right - sw - 12), ySl - 9, sw, 18);
@@ -897,12 +925,14 @@
         const dir = tr.side === 'short' ? -1 : 1;
         const tpPnl = dir * (tpPx - entryPx) * tr.lot * tr.usdPerPricePerLot;
         const tpPips = Math.abs(tpPx - entryPx) / (sp?.pipSize || 1);
+        const tpArm = isArmed(tr, 'tp');
         ctx2d.strokeStyle = '#089981';
-        ctx2d.lineWidth = isDragThis && dragState.field === 'tp' ? 2 : 1.3;
-        ctx2d.setLineDash([6, 4]);
+        ctx2d.lineWidth = (isDragThis && dragState.field === 'tp') || tpArm ? 2.5 : 1.3;
+        ctx2d.setLineDash(tpArm ? [] : [6, 4]);
         ctx2d.beginPath(); ctx2d.moveTo(0, yTp); ctx2d.lineTo(right, yTp); ctx2d.stroke();
         ctx2d.setLineDash([]);
-        const tTp = `TP ${tpPx.toFixed(prec)} · ${tpPips.toFixed(1)}${sp?.unit || 'p'} (${signedMoney(tpPnl)})`;
+        if (tpArm) drawArmHandle(ctx2d, right, yTp, '#089981');
+        const tTp = `TP ${tpPx.toFixed(prec)} · ${tpPips.toFixed(1)}${sp?.unit || 'p'} (${signedMoney(tpPnl)})${tpArm ? ' · DRAG' : ''}`;
         const tw = ctx2d.measureText(tTp).width + 12;
         ctx2d.fillStyle = '#089981';
         ctx2d.fillRect(Math.max(8, right - tw - 12), yTp - 9, tw, 18);
@@ -916,42 +946,71 @@
   function handleChartPointer(kind, e, p, inter) {
     if (kind === 'down') {
       const trades = visibleChartTrades();
-      if (!trades.length || !root.Coords) return false;
+      if (!trades.length || !root.Coords) {
+        if (armedTarget) { armedTarget = null; root.Renderer?.render?.(); }
+        return false;
+      }
       const r = root.BTT2Drawing?.plotRect?.() || { right: 9999 };
       const right = r.right || 9999;
       for (const tr of trades) {
         const coords = tradeLineCoords(tr);
         if (!coords) continue;
-        if (coords.ySl != null && Math.abs(p.y - coords.ySl) <= 10) {
-          dragState = { tradeId: tr.id, field: 'sl', previewPrice: tr.sl, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
-          inter?._pan?.(false);
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+        const hitSl = coords.ySl != null && Math.abs(p.y - coords.ySl) <= 10;
+        const hitTp = coords.yTp != null && Math.abs(p.y - coords.yTp) <= 10;
+        const hitEntry = Math.abs(p.y - coords.yEntry) <= 12;
+        if (hitSl) {
+          if (isArmed(tr, 'sl')) {
+            dragState = { tradeId: tr.id, field: 'sl', previewPrice: tr.sl, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
+            inter?._pan?.(false);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+          } else {
+            armedTarget = { tradeId: tr.id, field: 'sl' };
+            root.Renderer?.render?.();
+          }
           return true;
         }
-        if (coords.yTp != null && Math.abs(p.y - coords.yTp) <= 10) {
-          dragState = { tradeId: tr.id, field: 'tp', previewPrice: tr.tp, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
-          inter?._pan?.(false);
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+        if (hitTp) {
+          if (isArmed(tr, 'tp')) {
+            dragState = { tradeId: tr.id, field: 'tp', previewPrice: tr.tp, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
+            inter?._pan?.(false);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+          } else {
+            armedTarget = { tradeId: tr.id, field: 'tp' };
+            root.Renderer?.render?.();
+          }
           return true;
         }
-        if (Math.abs(p.y - coords.yEntry) <= 12) {
-          // If tapping +SL / +TP pill area near right label, spawn SL/TP; on Pending orders dragging anywhere else moves Entry!
+        if (hitEntry) {
           const curPx = tr.entry;
           const nearRight = p.x >= Math.max(0, right - 320);
           if (nearRight && (tr.sl == null || tr.tp == null) && (tr.status !== 'pending' || p.x < right - 190)) {
+            // Tapping +SL or +TP spawns an initial line 10 pips/pts away and arms it cleanly (no accidental drag)
             const field = tr.sl == null ? 'sl' : 'tp';
-            dragState = { tradeId: tr.id, field, previewPrice: curPx, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
-            inter?._pan?.(false);
-            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+            const sp = root.BTT2Instruments?.specFor(tr.symbol);
+            const dir = tr.side === 'short' ? -1 : 1;
+            const offset = (sp?.pipSize || 1) * 10;
+            const initPx = field === 'sl' ? (curPx - dir * offset) : (curPx + dir * offset);
+            updateTradeLevels(tr.id, { [field]: Number(initPx.toFixed(sp?.precision ?? 5)) });
+            armedTarget = { tradeId: tr.id, field };
+            root.Renderer?.render?.();
             return true;
           }
           if (tr.status === 'pending') {
-            dragState = { tradeId: tr.id, field: 'entry', previewPrice: curPx, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
-            inter?._pan?.(false);
-            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+            if (isArmed(tr, 'entry')) {
+              dragState = { tradeId: tr.id, field: 'entry', previewPrice: curPx, dir: tr.side === 'short' ? -1 : 1, entry: tr.entry };
+              inter?._pan?.(false);
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+            } else {
+              armedTarget = { tradeId: tr.id, field: 'entry' };
+              root.Renderer?.render?.();
+            }
             return true;
           }
         }
+      }
+      if (armedTarget) {
+        armedTarget = null;
+        root.Renderer?.render?.();
       }
       return false;
     }
@@ -1587,9 +1646,21 @@
     createFundingPipsAccount, createNormalAccount,
     placeMarketOrder, enterTrade, updateTradeLevels, fillPendingNow, cancelPendingOrder, closeTradeManually,
     requestMasterPayout, retireMasterAccount, syncOpenTrades,
-    tradeSizingDefaults, toggleTradeBar, openTakeTradeDialog, openDashboardModal,
+    tradeSizingDefaults, toggleTradeBar, refreshBar: renderTradeBar, openTakeTradeDialog, openDashboardModal,
     drawChartTrades, handleChartPointer, updateTopButton
   };
+
+  if (syncChan) {
+    syncChan.addEventListener('message', (ev) => {
+      const d = ev?.data;
+      if (!d || d.paneId === (root.BTT2_PANE_ID || 1)) return;
+      if (d.type === 'trades-updated') {
+        updateTopButton();
+        renderTradeBar();
+        try { root.Renderer?.render?.(); } catch (_) {}
+      }
+    });
+  }
 
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(mountUI, 300));

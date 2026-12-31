@@ -235,7 +235,7 @@ body.btt2-subpane #body{display:flex!important;flex:1 1 100%!important;height:10
 body.btt2-subpane #chartStage{width:100%!important;height:100%!important}
 body.btt2-subpane #chartArea{width:100%!important;height:100%!important}
 </style>
-<link rel="stylesheet" href="btt2-workspace.css?v=4">
+<link rel="stylesheet" href="btt2-workspace.css?v=5">
 </head>
 <body>
 <div id="splash"><div class="splash-card"><div class="splash-logo">BTT 2</div><div class="splash-title">A clearer <span>perspective.</span></div><div class="splash-sub">Preparing your chart workspace</div><div class="splash-candles"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i></div><div class="splash-caption">LOCAL DATA · LIMITLESS PERSPECTIVE</div></div></div>
@@ -1227,6 +1227,7 @@ const Session = {
       const payload = {
         symbol: app.symbol,
         tfKey: app.tf?.key || "15m",
+        chartType: app.chartType || "candles",
         wlSection: app.wlSection || "pairs",
         replayBySection: app.replayBySection,
         btLocks: app.btLocks,
@@ -5634,7 +5635,7 @@ function firstAvailableChart(files) {
   return null;
 }
 Object.assign(window, {
-  BTT2_APP: app, Theme, Store, Coords, Renderer, Interaction, CursorUI, TemplateStore, FavStore, BtWeekLock, HaksRanges, ReplayPicker,
+  BTT2_APP: app, Theme, Store, Coords, Renderer, Interaction, CursorUI, TemplateStore, FavStore, BtWeekLock, HaksRanges, ReplayPicker, Session,
   activePriceSeries, applyChartType, setSymbolTf, replayNamespace,
   startReplayAt, exitReplay, syncReplayBarIndexFromClock, syncReplayFineIndexFromClock, renderReplayFrame
 });
@@ -5642,10 +5643,10 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
 </script>
 <script src="btt2-drawings.js?v=7"></script>
 <script src="btt2-positions.js?v=10"></script>
-<script src="btt2-workspace.js?v=15"></script>
+<script src="btt2-workspace.js?v=16"></script>
 <script src="btt2-phone.js?v=8"></script>
-<script src="btt2-challenge.js?v=8"></script>
-<script src="btt2-split.js?v=6"></script>
+<script src="btt2-challenge.js?v=9"></script>
+<script src="btt2-split.js?v=7"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}
@@ -5682,6 +5683,9 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
       section: bootSection,
       clockMode: "isolated",
     });
+    if (saved?.chartType && saved.chartType !== app.chartType) {
+      try { applyChartType(saved.chartType); } catch (_) {}
+    }
 
     // Restore chart visible range if we were in live view
     if (saved?.visibleRange?.from != null && saved?.visibleRange?.to != null && !saved?.replay?.active) {

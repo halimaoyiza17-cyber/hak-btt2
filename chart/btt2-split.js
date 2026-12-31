@@ -281,6 +281,9 @@
           const sel = document.getElementById('speedSel');
           if (sel) { sel.value = String(arg); sel.dispatchEvent(new Event('change')); }
         }
+        else if (cmd === 'saveSession') {
+          try { root.Observations?.capture?.(); root.Store?.save?.(); root.Session?.save?.(); } catch (_) {}
+        }
         else if (cmd === 'resize') {
           const area = document.getElementById('chartArea');
           if (area && st?.chart) {
@@ -652,7 +655,7 @@
     const cnt = effectiveCount();
     if (cnt <= 1) return;
     if (id <= cnt) {
-      // Collapse highest pane or move cleanly down 1
+      for (const [pid] of subCells) sendToPane(pid, 'saveSession');
       setCount(cnt - 1);
       if (state.activePane > cnt - 1) setActivePane(cnt - 1);
     }
@@ -742,11 +745,14 @@
     if (playBtn && effectiveCount() > 1 && root.BTT2UI?.icon) {
       playBtn.innerHTML = root.BTT2UI.icon(rp.playing ? 'pause' : 'play');
     }
+    try { root.BTT2Challenge?.refreshBar?.(); } catch (_) {}
   }
 
   function setActivePane(id) {
     const target = Math.max(1, Math.min(effectiveCount(), Number(id) || 1));
     if (state.activePane === target) { syncChromeToActivePane(); return; }
+    if (state.activePane > 1) sendToPane(state.activePane, 'saveSession');
+    else try { root.Session?.save?.(); } catch (_) {}
     // Preserve Pane 1's exact replay status label when switching focus away
     if (state.activePane === 1) {
       root._pane1ReplayStatus = document.getElementById('replayStatus')?.textContent || 'Live view';
@@ -807,6 +813,8 @@
   }
 
   function setCount(n) {
+    for (const [pid] of subCells) sendToPane(pid, 'saveSession');
+    try { root.Session?.save?.(); } catch (_) {}
     const cap = isPhone() ? MAX_PHONE_PANES : MAX_PC_PANES;
     state.count = Math.max(1, Math.min(cap, Number(n) || 1));
     if (state.count === 1) state.activePane = 1;

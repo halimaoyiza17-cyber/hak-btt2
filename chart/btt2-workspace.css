@@ -113,3 +113,13 @@ body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fo
 .opacity-popover input[type=range]{width:100%;display:block;height:20px;touch-action:none}
 @media(max-width:900px){#phoneToolStrip #selectedToolbar #quickOpacity{min-width:44px!important;padding:0 5px}}
 #touchMagnifier{position:absolute;pointer-events:none;border-radius:50%;z-index:98;border:2px solid var(--accent,#2962ff);box-shadow:0 6px 20px rgba(0,0,0,.38);background:var(--bg,#0f1218);display:none}
+#quickColorBtn{display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+.color-dot{width:16px;height:16px;border-radius:4px;border:1.5px solid rgba(255,255,255,.35);box-shadow:inset 0 0 0 1px rgba(0,0,0,.22);display:inline-block}
+.color-popover{min-width:214px;max-width:min(260px,calc(100vw - 16px));padding:6px 10px 8px;z-index:340}
+.color-swatch-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:4px 0 6px}
+.color-swatch{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;border-radius:6px!important;border:1.5px solid rgba(128,128,128,.35)!important;cursor:pointer;display:block!important;transition:transform .1s}
+.color-swatch:hover{transform:scale(1.1)}
+.color-swatch.active{outline:2px solid var(--accent,#2962ff);outline-offset:1px}
+.color-custom-row{display:flex;align-items:center;gap:8px;padding:5px 2px 2px;font-size:12px;cursor:pointer}
+.color-custom-row input[type=color]{width:26px;height:24px;padding:0;border:0;background:transparent;cursor:pointer}
+body.btt2-subpane #selectedToolbar{max-width:calc(100% - 12px);flex-wrap:wrap}

@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v37";
+const APP_CACHE = "hak-btt2-app-v38";
 const DATA_CACHE = "hak-btt2-data-v12";
 const FLAGS_CACHE = "hak-btt2-flags-v1";
 const OFFLINE_FLAG_URL = new URL("./__btt2_offline_mode__", self.location.href).href;

@@ -2941,7 +2941,11 @@ async function fetchBundledDataText(relUrl) {
   if (!bUrl) return null;
   try {
     const r = await fetch(bUrl);
-    if (r.ok) return await r.text();
+    if (r.ok) {
+      const ct = (r.headers.get("content-type") || "").toLowerCase();
+      const txt = await r.text();
+      if (txt && !ct.includes("text/html") && !/^\s*</.test(txt)) return txt;
+    }
   } catch (_) {}
   try {
     if (window.HAKAndroid && typeof window.HAKAndroid.readBundledData === "function") {
@@ -2954,7 +2958,7 @@ async function fetchBundledDataText(relUrl) {
 const OfflineData = {
   KEY: "btt2_offline_data_v1",
   DATA_CACHE: "hak-btt2-data-v12",
-  APP_CACHE: "hak-btt2-app-v18",
+  APP_CACHE: "hak-btt2-app-v38",
   state() {
     try { return JSON.parse(localStorage.getItem(this.KEY) || "{}"); } catch (_) { return {}; }
   },
@@ -3130,14 +3134,16 @@ const OfflineData = {
       } catch (_) {}
     }
 
-    // Ensure app shell is also fresh in APP_CACHE
-    const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css","./btt-time.js?v=20261210-weekdays","./btt2-drawings.js?v=5","./btt2-phone.js","./btt2-positions.js","./btt2-workspace.js?v=6","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js","./position-tools.js","./vendor/lightweight-charts.standalone.production.js"];
-    await Promise.all(shellUrls.map(async u => {
-      try {
-        const r = await fetch(u, { cache: "no-cache", signal });
-        if (r.ok) await appCache.put(this._abs(u), r);
-      } catch (_) {}
-    }));
+    // Ensure app shell is also fresh in APP_CACHE (for PWA; Capacitor APK syncs via MainActivity)
+    if (!IS_CAPACITOR_NATIVE) {
+      const shellUrls = ["./index.html","./manifest.json","./btt2-workspace.css?v=5","./btt-time.js?v=20261210-weekdays","./btt2-drawings.js?v=7","./btt2-phone.js?v=8","./btt2-positions.js?v=10","./btt2-instruments.js?v=3","./btt2-challenge.js?v=9","./btt2-split.js?v=8","./btt2-workspace.js?v=16","./confirmed-ranges.js","./haks-ui.js","./list-order.js","./observations.js?v=20261231-obs1","./position-tools.js?v=20261222","./vendor/lightweight-charts.standalone.production.js"];
+      await Promise.all(shellUrls.map(async u => {
+        try {
+          const r = await fetch(u, { cache: "no-cache", signal });
+          if (r.ok) await appCache.put(this._abs(u), r);
+        } catch (_) {}
+      }));
+    }
 
     const stamps = { ...(this.state().stamps || {}) };
     let done = 0, failed = 0, skipped = 0, tailed = 0, full = 0, nextIdx = 0;
@@ -3158,6 +3164,7 @@ const OfflineData = {
         const tailUrl = this._abs("../data/tail/" + name);
         const remoteStamp = remoteStamps[name] || "";
         try {
+          const cached = await dataCache.match(fileUrl);
           let baseText = cached ? await cached.text() : null;
           if (!baseText && IS_CAPACITOR_NATIVE) {
             baseText = await fetchBundledDataText("../data/" + name);
@@ -3203,6 +3210,9 @@ const OfflineData = {
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
+    if (tailed === 0 && full === 0 && skipped === 0 && failed > 0) {
+      throw new Error("No files could be downloaded. Check your internet connection.");
+    }
     const savedCount = list.reduce((n, f) => n + (stamps[f] ? 1 : 0), 0) || (total - failed);
     if (savedCount <= 0) throw new Error("No files could be downloaded. Check your internet connection.");
     const st = this.save({ downloadedAt: Date.now(), stamps, count: savedCount, total, activeOfflineMode: !!this.state().activeOfflineMode });
@@ -3273,9 +3283,16 @@ const OfflineData = {
       if (updated > 0) {
         try { window.BTT2UI?.toast?.(`Offline data auto-updated (${updated} files) ✓`); } catch (_) {}
         try {
+          app.dataGeneration = (app.dataGeneration || 0) + 1;
           app.cache = {}; app.cacheFull = {}; app.inflight = {};
-          if (typeof setSymbolTf === "function" && app.symbol && app.tf?.key) {
-            await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated", preserveView: true, full: true });
+          if (typeof discoverDataFiles === "function") await discoverDataFiles();
+          if (!app._offlineClearedWaiting && typeof setSymbolTf === "function" && app.symbol && app.tf?.key) {
+            await setSymbolTf(app.symbol, app.tf.key, { section: app.wlSection, clockMode: "isolated", preserveView: true, full: true });
+          }
+          if (!window.BTT2_IS_SUBPANE && typeof window.BTT2Split?.getSubpaneApps === "function") {
+            for (const sub of window.BTT2Split.getSubpaneApps()) {
+              try { sub.win?.BTT2SplitSelf?.exec?.("syncOfflineMode", { on: this.isOfflineActive() }); } catch (_) {}
+            }
           }
         } catch (_) {}
       }

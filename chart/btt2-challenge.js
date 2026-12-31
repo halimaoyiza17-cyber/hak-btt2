@@ -468,6 +468,9 @@
       if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
     }
 
+    const placedBar = Number.isFinite(opts?.barHigh) || Number.isFinite(opts?.barLow)
+      ? { high: opts?.barHigh, low: opts?.barLow }
+      : (ctx.symbol === sym ? ctx.lastBar : allVisiblePaneContexts().find(p => p.symbol === sym)?.lastBar);
     const trade = {
       id: 'mt5_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       shapeId: opts?.shapeId || null,
@@ -481,6 +484,11 @@
       marginUsd: Number(neededMargin.toFixed(2)),
       openedBarTime,
       lastCheckedBarTime: openedBarTime,
+      lastClosedBarTime: null,
+      placedPrice: curPx,
+      placedBarHigh: placedBar?.high ?? curPx,
+      placedBarLow: placedBar?.low ?? curPx,
+      pendingFilledBarTime: null,
       status: isPending ? 'pending' : 'open',
       pnlUsd: 0,
       balanceAfter: null,
@@ -660,30 +668,72 @@
         const paneCtx = (ctx.symbol === tr.symbol && ctx.bars.length) ? ctx : allPanes.find(p => p.symbol === tr.symbol && p.bars.length);
         if (paneCtx && paneCtx.bars.length) {
           const dir = tr.side === 'short' ? -1 : 1;
-          for (const b of paneCtx.bars) {
-            if (b.time <= (tr.lastCheckedBarTime ?? tr.openedBarTime)) continue;
-            tr.lastCheckedBarTime = b.time;
-            if (acct.mode === 'fundingpips') ensureDailyAnchor(acct, b.time);
+          const totalBars = paneCtx.bars.length;
+          for (let bi = 0; bi < totalBars; bi++) {
+            const b = paneCtx.bars[bi];
+            const isFormingBar = (bi === totalBars - 1);
+            if (b.time < tr.openedBarTime) continue;
+            if (tr.lastClosedBarTime != null && b.time <= tr.lastClosedBarTime) continue;
+            if (tr.lastClosedBarTime == null && tr.lastCheckedBarTime != null && b.time < tr.lastCheckedBarTime) continue;
 
-            // Check if a Pending order gets filled on this bar
+            // Check if a Pending order's wick OR body touches Entry on this candle
             if (tr.status === 'pending') {
-              const touched = b.low <= tr.entry && b.high >= tr.entry;
-              if (!touched) continue;
-              tr.status = 'open';
-              tr.openedBarTime = b.time;
-              tr.filledAt = Date.now();
-              if (acct.mode === 'fundingpips') {
-                const dk = utcPlus3DayKey(b.time);
-                if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
+              let touched = b.low <= tr.entry && b.high >= tr.entry;
+              if (touched && b.time === tr.openedBarTime) {
+                // On the exact placement bar, trigger only on fresh wick expansion beyond placement snapshot
+                const waitingDown = Number.isFinite(tr.placedPrice) ? tr.entry < tr.placedPrice : false;
+                const waitingUp = Number.isFinite(tr.placedPrice) ? tr.entry > tr.placedPrice : false;
+                if (waitingDown && Number.isFinite(tr.placedBarLow) && tr.placedBarLow <= tr.entry) {
+                  touched = b.low < tr.placedBarLow;
+                } else if (waitingUp && Number.isFinite(tr.placedBarHigh) && tr.placedBarHigh >= tr.entry) {
+                  touched = b.high > tr.placedBarHigh;
+                }
+                if (isFormingBar) {
+                  if (Number.isFinite(b.low)) tr.placedBarLow = Math.min(tr.placedBarLow ?? b.low, b.low);
+                  if (Number.isFinite(b.high)) tr.placedBarHigh = Math.max(tr.placedBarHigh ?? b.high, b.high);
+                }
               }
-              changed = true;
-              notifyMsg = notifyMsg || `⚡ Pending Triggered: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} @ ${tr.entry}`;
-              continue; // Check SL/TP starting next bar chronologically
+              if (touched) {
+                tr.status = 'open';
+                tr.openedBarTime = b.time;
+                tr.pendingFilledBarTime = b.time;
+                tr.placedBarHigh = b.high;
+                tr.placedBarLow = b.low;
+                tr.filledAt = Date.now();
+                if (acct.mode === 'fundingpips') {
+                  const dk = utcPlus3DayKey(b.time);
+                  if (!acct.tradingDays.includes(dk)) acct.tradingDays.push(dk);
+                }
+                changed = true;
+                notifyMsg = notifyMsg || `⚡ Pending Triggered: ${tr.symbol} ${tr.side === 'short' ? 'SELL' : 'BUY'} @ ${tr.entry}`;
+                if (!isFormingBar) tr.lastClosedBarTime = b.time;
+                tr.lastCheckedBarTime = b.time;
+                continue; // Check SL/TP chronologically on subsequent wick growth or next bar
+              }
+              if (!isFormingBar) tr.lastClosedBarTime = b.time;
+              tr.lastCheckedBarTime = b.time;
+              continue;
             }
 
+            // Skip checking SL/TP against historical pre-fill extremes on the same candle
+            if (tr.pendingFilledBarTime != null && b.time === tr.pendingFilledBarTime && !isFormingBar) {
+              tr.lastClosedBarTime = b.time;
+              tr.lastCheckedBarTime = b.time;
+              continue;
+            }
             const hitSl = tr.sl != null && (dir === 1 ? b.low <= tr.sl : b.high >= tr.sl);
             const hitTp = tr.tp != null && (dir === 1 ? b.high >= tr.tp : b.low <= tr.tp);
             if (hitSl || hitTp) {
+              if (tr.pendingFilledBarTime != null && b.time === tr.pendingFilledBarTime) {
+                // On the fill candle itself, only trigger SL/TP if it extends past fill-time snapshot
+                const slFresh = hitSl && (dir === 1 ? b.low < (tr.placedBarLow ?? Infinity) : b.high > (tr.placedBarHigh ?? -Infinity));
+                const tpFresh = hitTp && (dir === 1 ? b.high > (tr.placedBarHigh ?? -Infinity) : b.low < (tr.placedBarLow ?? Infinity));
+                if (!slFresh && !tpFresh) {
+                  if (!isFormingBar) tr.lastClosedBarTime = b.time;
+                  tr.lastCheckedBarTime = b.time;
+                  continue;
+                }
+              }
               const exitPx = hitSl ? tr.sl : tr.tp;
               const pnl = Number(tradePriceMoveUsd(tr, exitPx).toFixed(2));
               tr.status = hitSl ? 'loss' : 'win';
@@ -692,9 +742,13 @@
               tr.closedAt = Date.now();
               acct.currentBalance = Number((acct.currentBalance + pnl).toFixed(2));
               tr.balanceAfter = acct.currentBalance;
+              tr.lastClosedBarTime = b.time;
+              tr.lastCheckedBarTime = b.time;
               changed = true;
               break;
             }
+            if (!isFormingBar) tr.lastClosedBarTime = b.time;
+            tr.lastCheckedBarTime = b.time;
           }
         }
       }

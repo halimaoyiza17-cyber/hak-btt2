@@ -40,20 +40,25 @@ const Observations = {
   },
   current(){return this.items.find(o=>'obs:'+o.id===app.wlSection);},
   view(){let range=null;try{range=app.chart.timeScale().getVisibleRange();}catch(e){}return {tf:app.tf.key,range,chartType:app.chartType};},
-  capture(){if(this.busy||app.switching||app._restoringSession)return;const o=this.current();if(!o)return;Object.assign(o,this.view());this.save();Session.save();},
+  snapReplay(){
+    if(typeof app==='undefined'||!app.replay?.active||!Number.isFinite(app.replay.clockTime))return null;
+    return {active:true,clockTime:app.replay.clockTime,speedMs:app.replay.speedMs||400,visibleBars:app.replay.visibleBars||100};
+  },
+  capture(){if(this.busy||app.switching||app._restoringSession)return;const o=this.current();if(!o)return;Object.assign(o,this.view(),{replay:this.snapReplay()});this.save();Session.save();},
   boxTitle(boxNum){return boxNum===1?'Observations':`Observations ${boxNum}`;},
   saveToBox(points, boxNum){
     const targetBox = Math.max(1, Number(boxNum)||1);
     const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8), ns='obs:'+id;
     const n=1+this.items.filter(o=>o.symbol===app.symbol).reduce((m,o)=>Math.max(m,o.number||0),0);
     const box={id:Store.nextId++,type:'rect',points:this.clone(points),style:{...DEFAULT_STYLE},visible:true,selected:false,text:'Observation '+n,observationId:id};
-    const o={id,box:targetBox,symbol:app.symbol,number:n,name:app.symbol+' · '+n,boxId:box.id,created:displayBarTime(points[0].time),...this.view()};
+    persistReplayForSymbol(app.symbol,app.wlSection);
+    const rpCopy=this.clone(app.replayBySection[replayNamespace(app.wlSection)]?.[app.symbol]||this.snapReplay()||null);
+    const o={id,box:targetBox,symbol:app.symbol,number:n,name:app.symbol+' · '+n,boxId:box.id,created:displayBarTime(points[0].time),replay:rpCopy,...this.view()};
     this.items.push(o);
     if(!this.save()){this.items.pop();return;}
     Store.bySymbol[ns+'|'+app.symbol]=this.clone(Store.items).map(s=>({...s,id:Store.nextId++,selected:false,symbol:ns+'|'+app.symbol,observationId:undefined}));
     Store.bySymbol[ns+'|'+app.symbol].push(box);
-    persistReplayForSymbol(app.symbol,app.wlSection);
-    app.replayBySection[ns]={[app.symbol]:this.clone(app.replayBySection[replayNamespace(app.wlSection)][app.symbol])};
+    app.replayBySection[ns]={[app.symbol]:this.clone(rpCopy)};
     this.collapsedByBox[targetBox]=false;
     this.saveCollapsed();
     Store.save();Session.save();buildWatchlist();
@@ -105,12 +110,17 @@ const Observations = {
   },
   async open(o){
     if(!o)return;
+    if(matchMedia('(max-width:900px)').matches&&!window.BTT2_IS_SUBPANE)window.BTT2UI?.setDock?.('watchlist',false);
     if(!window.BTT2_IS_SUBPANE&&(window.BTT2Split?.getActivePane?.()||1)>1){
       window.BTT2Split.sendActive('openObservation',o.id);
       return;
     }
     if(this.busy)return;this.capture();this.busy=true;
     const range=this.clone(o.range),tf=o.tf;
+    if(o.replay?.active&&Number.isFinite(o.replay.clockTime)){
+      app.replayBySection['obs:'+o.id]=app.replayBySection['obs:'+o.id]||{};
+      app.replayBySection['obs:'+o.id][o.symbol]=this.clone(o.replay);
+    }
     try{await setSymbolTf(o.symbol,tf,{section:'obs:'+o.id});if(o.chartType!==app.chartType)applyChartType(o.chartType);
       if(range?.from!=null)app.chart.timeScale().setVisibleRange(range);
     }finally{this.busy=false;this.capture();Session.save();buildWatchlist();Renderer.render();window.BTT2Split?.syncChrome?.();}

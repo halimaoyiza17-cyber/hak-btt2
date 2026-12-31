@@ -265,12 +265,15 @@
         else if (cmd === 'openObservation') {
           root.Observations?.load?.();
           const item = root.Observations?.items?.find(x => x.id === arg);
-          if (item) root.Observations.open(item);
+          if (item) {
+            Promise.resolve(root.Observations.open(item)).finally(() => setTimeout(emitStateToParent, 80));
+            return;
+          }
         }
         else if (cmd === 'toggleHaks') document.getElementById('btnHaksAnalysis')?.click();
-        else if (cmd === 'replayStepFwd') document.getElementById('btnStepFwd')?.click();
-        else if (cmd === 'replayStepBack') document.getElementById('btnStepBack')?.click();
-        else if (cmd === 'replayPlayPause') document.getElementById('btnPlayPause')?.click();
+        else if (cmd === 'replayStepFwd') { const b = document.getElementById('btnStepFwd'); if (b && (root.BTT2_APP || root.app)?.replay?.active) { b.disabled = false; b.click(); } }
+        else if (cmd === 'replayStepBack') { const b = document.getElementById('btnStepBack'); if (b && (root.BTT2_APP || root.app)?.replay?.active) { b.disabled = false; b.click(); } }
+        else if (cmd === 'replayPlayPause') { const b = document.getElementById('btnPlayPause'); if (b && (root.BTT2_APP || root.app)?.replay?.active) { b.disabled = false; b.click(); } }
         else if (cmd === 'replayExit') root.exitReplay?.();
         else if (cmd === 'replayPickOnChart') root.ReplayPicker?.start?.();
         else if (cmd === 'replayPickDate') root.startReplayAt?.(arg);
@@ -324,8 +327,10 @@
     desktopVertical2: false,
     syncPair: false,
     syncCrosshair: true,
-    syncReplay: false   // Independent per split pane by default!
+    syncReplay: false,   // Independent per split pane by default!
+    ratios: { col2: 0.5, row2: 0.5, col3: 0.5, row3: 0.5, col4: 0.5, row4: 0.5, row5: 0.5, top5: 0.5, bot5a: 0.3333, bot5b: 0.3333 }
   };
+  const DEFAULT_RATIOS = { col2: 0.5, row2: 0.5, col3: 0.5, row3: 0.5, col4: 0.5, row4: 0.5, row5: 0.5, top5: 0.5, bot5a: 0.3333, bot5b: 0.3333 };
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (saved && typeof saved === 'object') {
@@ -333,6 +338,9 @@
       state.syncPair = !!saved.syncPair;
       state.syncCrosshair = saved.syncCrosshair !== false;
       state.syncReplay = !!saved.syncReplay;
+      if (saved.ratios && typeof saved.ratios === 'object') {
+        state.ratios = { ...DEFAULT_RATIOS, ...saved.ratios };
+      }
       const savedCnt = Number(saved.count) || 1;
       state.count = Math.max(1, Math.min(isPhone() ? MAX_PHONE_PANES : MAX_PC_PANES, savedCnt));
       state.activePane = Math.max(1, Math.min(state.count, Number(saved.activePane) || 1));
@@ -372,6 +380,17 @@
       #chartStage.layout-5 > .split-cell:nth-of-type(1){grid-column:span 3}
       #chartStage.layout-5 > .split-cell:nth-of-type(n+2){grid-column:span 2}
 
+      #chartStage.is-resizing iframe{pointer-events:none!important}
+      .split-resizer{position:absolute;z-index:40;touch-action:none;user-select:none;background:transparent;transition:background .12s}
+      .split-resizer:hover,.split-resizer.dragging{background:rgba(41,98,255,0.48)}
+      .split-resizer.col{top:0;bottom:0;width:10px;margin-left:-5px;cursor:col-resize}
+      .split-resizer.row{left:0;right:0;height:10px;margin-top:-5px;cursor:row-resize}
+      .split-resizer::after{content:'';position:absolute;inset:0;margin:auto;border-radius:3px;background:rgba(255,255,255,0.22);opacity:0;transition:opacity .12s}
+      .split-resizer.col::after{width:2px;height:36px}
+      .split-resizer.row::after{height:2px;width:36px}
+      .split-resizer:hover::after,.split-resizer.dragging::after{opacity:1;background:#2962ff}
+      #chartStage:not(.split-on) .split-resizer{display:none!important}
+
       #chartStage #chartArea{order:0!important;position:relative!important;width:100%!important;height:100%!important;min-width:0;min-height:0}
       .split-cell{position:relative;width:100%;height:100%;min-width:0;min-height:0;background:var(--bg);overflow:hidden}
       .split-cell iframe{width:100%;height:100%;border:0;display:block;background:var(--bg)}
@@ -407,6 +426,8 @@
       stageEl.classList.add(`layout-${cnt}`);
     }
 
+    applyGridSizes();
+
     // Mount / trim subpane cells (2..cnt)
     for (let id = 2; id <= cnt; id++) {
       if (!subCells.has(id)) {
@@ -439,8 +460,101 @@
 
     updateFocusClasses();
     updateTopSplitControls();
+    renderResizers();
     updatePaneBadge(badge1El, (root.BTT2_APP || root.app)?.symbol || 'EURUSD', (root.BTT2_APP || root.app)?.tf?.label || (root.BTT2_APP || root.app)?.tf?.key || '15m', (root.BTT2_APP || root.app)?.wlSection || 'pairs');
 
+    resizeAllCharts();
+  }
+
+  function clampRatio(v, min = 0.15, max = 0.85) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 0.5;
+  }
+
+  function applyGridSizes() {
+    if (!stageEl) return;
+    const cnt = effectiveCount();
+    const r = { ...DEFAULT_RATIOS, ...(state.ratios || {}) };
+    state.ratios = r;
+    if (cnt <= 1) {
+      stageEl.style.gridTemplateColumns = '';
+      stageEl.style.gridTemplateRows = '';
+      for (const el of stageEl.children) {
+        if (el.id === 'chartArea' || el.classList.contains('split-cell')) {
+          el.style.gridColumn = '';
+          el.style.gridRow = '';
+        }
+      }
+      return;
+    }
+    const fmt = (frac) => `${(frac * 100).toFixed(3)}%`;
+    if (cnt === 2) {
+      const vert = isPhone() ? isPortraitPhone() : !!state.desktopVertical2;
+      if (vert) {
+        const a = clampRatio(r.row2);
+        stageEl.style.gridTemplateColumns = '100%';
+        stageEl.style.gridTemplateRows = `${fmt(a)} ${fmt(1 - a)}`;
+      } else {
+        const a = clampRatio(r.col2);
+        stageEl.style.gridTemplateColumns = `${fmt(a)} ${fmt(1 - a)}`;
+        stageEl.style.gridTemplateRows = '100%';
+      }
+      for (const el of stageEl.children) {
+        if (el.id === 'chartArea' || el.classList.contains('split-cell')) {
+          el.style.gridColumn = '';
+          el.style.gridRow = '';
+        }
+      }
+    } else if (cnt === 3) {
+      const c = clampRatio(r.col3), row = clampRatio(r.row3);
+      stageEl.style.gridTemplateColumns = `${fmt(c)} ${fmt(1 - c)}`;
+      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
+      const a1 = document.getElementById('chartArea');
+      if (a1) { a1.style.gridColumn = '1'; a1.style.gridRow = '1 / span 2'; }
+      for (const [, entry] of subCells) {
+        entry.cell.style.gridColumn = '';
+        entry.cell.style.gridRow = '';
+      }
+    } else if (cnt === 4) {
+      const c = clampRatio(r.col4), row = clampRatio(r.row4);
+      stageEl.style.gridTemplateColumns = `${fmt(c)} ${fmt(1 - c)}`;
+      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
+      for (const el of stageEl.children) {
+        if (el.id === 'chartArea' || el.classList.contains('split-cell')) {
+          el.style.gridColumn = '';
+          el.style.gridRow = '';
+        }
+      }
+    } else if (cnt === 5) {
+      const row = clampRatio(r.row5);
+      const top = clampRatio(r.top5);
+      const b1 = clampRatio(r.bot5a, 0.15, 0.70);
+      const b2 = clampRatio(r.bot5b, 0.15, Math.max(0.15, 0.85 - b1));
+      const b3 = Math.max(0.15, 1 - b1 - b2);
+      stageEl.style.gridTemplateColumns = `${fmt(b1)} ${fmt(Math.max(0.02, top - b1))} ${fmt(Math.max(0.02, b1 + b2 - top))} ${fmt(b3)}`;
+      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
+      // Keep simple 6-col fallback unless user adjusts col ratios; explicit placement ensures exact boundaries:
+      const cuts = [...new Set([0, top, b1, b1 + b2, 1].map(x => Number(x.toFixed(4))))].sort((x, y) => x - y);
+      const spans = [];
+      for (let i = 0; i < cuts.length - 1; i++) {
+        spans.push(Math.max(0.04, cuts[i + 1] - cuts[i]));
+      }
+      stageEl.style.gridTemplateColumns = spans.map(fmt).join(' ');
+      const colOf = (val) => Math.max(1, cuts.findIndex(v => Math.abs(v - Number(val.toFixed(4))) < 0.002) + 1);
+      const endCol = cuts.length;
+      const midTop = colOf(top);
+      const cB1End = colOf(b1);
+      const cB2End = colOf(b1 + b2);
+      const a1 = document.getElementById('chartArea');
+      if (a1) { a1.style.gridColumn = `1 / ${midTop}`; a1.style.gridRow = '1'; }
+      const p2 = subCells.get(2)?.cell; if (p2) { p2.style.gridColumn = `${midTop} / ${endCol}`; p2.style.gridRow = '1'; }
+      const p3 = subCells.get(3)?.cell; if (p3) { p3.style.gridColumn = `1 / ${cB1End}`; p3.style.gridRow = '2'; }
+      const p4 = subCells.get(4)?.cell; if (p4) { p4.style.gridColumn = `${cB1End} / ${cB2End}`; p4.style.gridRow = '2'; }
+      const p5 = subCells.get(5)?.cell; if (p5) { p5.style.gridColumn = `${cB2End} / ${endCol}`; p5.style.gridRow = '2'; }
+    }
+  }
+
+  function resizeAllCharts() {
     requestAnimationFrame(() => {
       try {
         const a = document.getElementById('chartArea');
@@ -454,6 +568,84 @@
         }
       } catch (_) {}
     });
+  }
+
+  function renderResizers() {
+    if (!stageEl) return;
+    stageEl.querySelectorAll('.split-resizer').forEach(el => el.remove());
+    const cnt = effectiveCount();
+    if (cnt <= 1) return;
+    const r = state.ratios || DEFAULT_RATIOS;
+
+    const addHandle = (axis, posStyle, onMove, onReset) => {
+      const h = document.createElement('div');
+      h.className = `split-resizer ${axis}`;
+      Object.assign(h.style, posStyle);
+      h.title = 'Drag to resize panes · Double-click to reset';
+      h.onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        h.classList.add('dragging');
+        stageEl.classList.add('is-resizing');
+        try { h.setPointerCapture(e.pointerId); } catch (_) {}
+        const rect = stageEl.getBoundingClientRect();
+        const move = (ev) => {
+          const fx = rect.width > 0 ? (ev.clientX - rect.left) / rect.width : 0.5;
+          const fy = rect.height > 0 ? (ev.clientY - rect.top) / rect.height : 0.5;
+          onMove(fx, fy);
+          applyGridSizes();
+          positionResizers();
+          resizeAllCharts();
+        };
+        const up = () => {
+          h.classList.remove('dragging');
+          stageEl.classList.remove('is-resizing');
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          savePrefs();
+          resizeAllCharts();
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+      };
+      h.ondblclick = (e) => {
+        e.stopPropagation();
+        onReset();
+        savePrefs();
+        applyGridSizes();
+        renderResizers();
+        resizeAllCharts();
+      };
+      stageEl.appendChild(h);
+      return h;
+    };
+
+    const handles = [];
+    if (cnt === 2) {
+      const vert = isPhone() ? isPortraitPhone() : !!state.desktopVertical2;
+      if (vert) {
+        handles.push({ el: addHandle('row', { top: `${r.row2 * 100}%` }, (_, fy) => { r.row2 = clampRatio(fy); }, () => { r.row2 = 0.5; }), sync: (el) => { el.style.top = `${r.row2 * 100}%`; } });
+      } else {
+        handles.push({ el: addHandle('col', { left: `${r.col2 * 100}%` }, (fx) => { r.col2 = clampRatio(fx); }, () => { r.col2 = 0.5; }), sync: (el) => { el.style.left = `${r.col2 * 100}%`; } });
+      }
+    } else if (cnt === 3) {
+      handles.push({ el: addHandle('col', { left: `${r.col3 * 100}%` }, (fx) => { r.col3 = clampRatio(fx); }, () => { r.col3 = 0.5; }), sync: (el) => { el.style.left = `${r.col3 * 100}%`; } });
+      handles.push({ el: addHandle('row', { top: `${r.row3 * 100}%`, left: `${r.col3 * 100}%`, right: '0' }, (_, fy) => { r.row3 = clampRatio(fy); }, () => { r.row3 = 0.5; }), sync: (el) => { el.style.top = `${r.row3 * 100}%`; el.style.left = `${r.col3 * 100}%`; } });
+    } else if (cnt === 4) {
+      handles.push({ el: addHandle('col', { left: `${r.col4 * 100}%` }, (fx) => { r.col4 = clampRatio(fx); }, () => { r.col4 = 0.5; }), sync: (el) => { el.style.left = `${r.col4 * 100}%`; } });
+      handles.push({ el: addHandle('row', { top: `${r.row4 * 100}%` }, (_, fy) => { r.row4 = clampRatio(fy); }, () => { r.row4 = 0.5; }), sync: (el) => { el.style.top = `${r.row4 * 100}%`; } });
+    } else if (cnt === 5) {
+      handles.push({ el: addHandle('row', { top: `${r.row5 * 100}%` }, (_, fy) => { r.row5 = clampRatio(fy); }, () => { r.row5 = 0.5; }), sync: (el) => { el.style.top = `${r.row5 * 100}%`; } });
+      handles.push({ el: addHandle('col', { left: `${r.top5 * 100}%`, bottom: `${(1 - r.row5) * 100}%` }, (fx) => { r.top5 = clampRatio(fx); }, () => { r.top5 = 0.5; }), sync: (el) => { el.style.left = `${r.top5 * 100}%`; el.style.bottom = `${(1 - r.row5) * 100}%`; } });
+      handles.push({ el: addHandle('col', { left: `${r.bot5a * 100}%`, top: `${r.row5 * 100}%` }, (fx) => { r.bot5a = clampRatio(fx, 0.15, Math.min(0.7, r.bot5a + r.bot5b - 0.15)); }, () => { r.bot5a = 0.3333; r.bot5b = 0.3333; }), sync: (el) => { el.style.left = `${r.bot5a * 100}%`; el.style.top = `${r.row5 * 100}%`; } });
+      handles.push({ el: addHandle('col', { left: `${(r.bot5a + r.bot5b) * 100}%`, top: `${r.row5 * 100}%` }, (fx) => { r.bot5b = clampRatio(fx - r.bot5a, 0.15, 0.85 - r.bot5a); }, () => { r.bot5a = 0.3333; r.bot5b = 0.3333; }), sync: (el) => { el.style.left = `${(r.bot5a + r.bot5b) * 100}%`; el.style.top = `${r.row5 * 100}%`; } });
+    }
+
+    function positionResizers() {
+      for (const h of handles) h.sync(h.el);
+    }
   }
 
   function closeSubpane(id) {
@@ -524,7 +716,7 @@
       el.classList.toggle('active', active);
       el.setAttribute('aria-current', active ? 'true' : 'false');
     });
-    document.querySelectorAll('#observationRows .obs-row').forEach(row => {
+    document.querySelectorAll('#observationRows_1 .obs-row, #observationRows_2 .obs-row, .observation-rows .obs-row').forEach(row => {
       const oid = row.dataset.obsId;
       row.classList.toggle('active', !!oid && st.wlSection === 'obs:' + oid);
     });
@@ -657,6 +849,7 @@
       items.push('-');
       items.push({ label: state.desktopVertical2 ? 'Switch to Left / Right' : 'Switch to Top / Bottom', run: () => { state.desktopVertical2 = !state.desktopVertical2; savePrefs(); applyLayout(); } });
     }
+    items.push({ label: 'Reset split sizes', run: () => { state.ratios = { ...DEFAULT_RATIOS }; savePrefs(); applyLayout(); } });
     items.push('-');
     items.push({ label: 'Close all split screens', run: () => setCount(1) });
     if (root.BTT2UI?.anchored && anchor) root.BTT2UI.anchored(items, anchor, 'Split Options');
@@ -777,6 +970,15 @@
     hookAction('hideDrawings', () => sendActive('toggleHide'));
     hookAction('btnHaksAnalysis', () => sendActive('toggleHaks'));
     hookAction('rail-fit', () => sendActive('resetView'));
+    hookAction('btnPickStart', () => {
+      const menu = document.getElementById('replayChoice');
+      const btn = document.getElementById('btnPickStart');
+      if (!menu || !btn) return;
+      const b = btn.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - 220, b.left)) + 'px';
+      menu.style.bottom = (window.innerHeight - b.top + 4) + 'px';
+      menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+    });
     hookAction('cursorMenu', null);
     document.querySelectorAll('[data-cursor]').forEach(b => {
       b.addEventListener('click', (e) => {

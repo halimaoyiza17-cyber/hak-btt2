@@ -2977,8 +2977,31 @@ const OfflineData = {
   },
   setOfflineMode(on) {
     const s = this.save({ activeOfflineMode: !!on, userSetOfflineMode: true });
+    this.syncFlagToSw(!!on && Number(s.count) > 0);
+    if (isRemoteChartEnv()) {
+      app.cache = {};
+      app.cacheFull = {};
+      if (!on && navigator.onLine === false) {
+        setPrimaryData([]);
+        setDevelopingBar(null);
+        document.getElementById("replayStatus").textContent = "Offline mode OFF — connect internet or turn ON Activate Local Offline Mode";
+        showHint("Local Offline Mode turned OFF");
+      } else if (app.symbol && app.tf?.key && typeof setSymbolTf === "function") {
+        setSymbolTf(app.symbol, app.tf.key, { section: app.wlSection, clockMode: "isolated" }).catch(() => {});
+      }
+    }
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
     return s;
+  },
+  syncFlagToSw(overrideOn) {
+    const on = typeof overrideOn === "boolean" ? overrideOn : this.isOfflineActive();
+    try {
+      if ("caches" in window) {
+        const flagUrl = new URL("./__btt2_offline_mode__", location.href).href;
+        caches.open("hak-btt2-flags-v1").then(fc => fc.put(flagUrl, new Response(on ? "1" : "0"))).catch(() => {});
+      }
+    } catch (_) {}
+    try { navigator.serviceWorker?.controller?.postMessage({ type: "SET_OFFLINE_MODE", enabled: on }); } catch (_) {}
   },
   _abs(relUrl) {
     try { return new URL(resolveDataUrl(relUrl), location.href).href.split("?")[0]; } catch (_) { return resolveDataUrl(relUrl); }
@@ -3195,7 +3218,8 @@ async function discoverDataFiles() {
   const generation = app.dataGeneration || 0;
   try {
     let html = "";
-    if (OfflineData.isOfflineActive() || !navigator.onLine) {
+    const offlineAllowed = !isRemoteChartEnv() || OfflineData.isOfflineActive();
+    if (OfflineData.isOfflineActive()) {
       try {
         const cRes = await OfflineData.matchCached("../data/index.json");
         if (cRes) {
@@ -3222,7 +3246,7 @@ async function discoverDataFiles() {
         }
       } catch (_) {}
     }
-    if (!html) {
+    if (!html && offlineAllowed) {
       try {
         const cRes = await OfflineData.matchCached("../data/index.json");
         if (cRes) {
@@ -3344,7 +3368,8 @@ async function loadCsv(symbol, tfKey, opts) {
     }
     candidates.push(`../data/${tfKey}-extended-${symbol}.csv`,`../data/${symbol}_${tfKey}.csv`,`../data/${tfKey}_${symbol}.csv`);
     let lastErr = null;
-    const offlineFirst = OfflineData.isOfflineActive() || !navigator.onLine;
+    const allowOfflineData = !isRemote || OfflineData.isOfflineActive();
+    const offlineFirst = OfflineData.isOfflineActive();
     const useTail = isRemote && !opts?.full && !offlineFirst && ["15m", "30m", "1h", "4h"].includes(tfKey);
     for (const url of candidates) {
       try {
@@ -3366,9 +3391,9 @@ async function loadCsv(symbol, tfKey, opts) {
             }
           }
         }
-        const bust = generation > 0 ? ("?t=" + Date.now()) : "";
+        const bust = (generation > 0 || (isRemote && !offlineFirst)) ? ("?t=" + Date.now()) : "";
         const fetchUrl = resolveDataUrl(useTail ? url.replace("../data/", "../data/tail/") : url) + bust;
-        const res = await fetch(fetchUrl, { cache: generation > 0 ? "no-store" : "default", signal: AbortSignal.timeout(60000) });
+        const res = await fetch(fetchUrl, { cache: (generation > 0 || (isRemote && !offlineFirst)) ? "no-store" : "default", signal: AbortSignal.timeout(60000) });
         if (!res.ok) { LOG("fetch", fetchUrl, res.status); continue; }
         const rows = parseCsvText(await res.text(), url);
         if (!rows.length || !Number.isFinite(rows[0].close)) { lastErr = "Invalid OHLC in " + url; continue; }
@@ -3403,7 +3428,7 @@ async function loadCsv(symbol, tfKey, opts) {
         return rows;
       } catch (e) { if (e.name === "TimeoutError" || e.name === "AbortError") throw e; lastErr = e.message; LOG("load fail", url, e.message); }
     }
-    if (!offlineFirst) {
+    if (!offlineFirst && allowOfflineData) {
       for (const url of candidates) {
         try {
           const cachedRes = await OfflineData.matchCached(url);
@@ -4953,6 +4978,7 @@ function renderReplayFrame(opts) {
   document.getElementById("replayStatus").textContent =
     "Replay: " + displayClock(clock) + " " + chartTimezone + forming + lockSuffix;
   Renderer.render();
+  try { window.BTT2Challenge?.syncOpenTrades?.(); } catch (_) {}
 }
 
 /**
@@ -5000,6 +5026,7 @@ function applyLiveChartData() {
     setPrimaryData(app.fullData);
     setDevelopingBar(null);
   }
+  try { window.BTT2Challenge?.syncOpenTrades?.(); } catch (_) {}
 }
 
 /**
@@ -5568,7 +5595,7 @@ async function refreshDataFromDisk() {
 
 </script>
 <script src="haks-ui.js?v=time-20261019"></script>
-<script src="observations.js?v=20261227-boxes3"></script>
+<script src="observations.js?v=20261231-obs1"></script>
 <script>
 // Boot
 
@@ -5607,7 +5634,7 @@ function firstAvailableChart(files) {
   return null;
 }
 Object.assign(window, {
-  BTT2_APP: app, Theme, Store, Coords, Renderer, Interaction, CursorUI, TemplateStore, FavStore, BtWeekLock, HaksRanges,
+  BTT2_APP: app, Theme, Store, Coords, Renderer, Interaction, CursorUI, TemplateStore, FavStore, BtWeekLock, HaksRanges, ReplayPicker,
   activePriceSeries, applyChartType, setSymbolTf, replayNamespace,
   startReplayAt, exitReplay, syncReplayBarIndexFromClock, syncReplayFineIndexFromClock, renderReplayFrame
 });
@@ -5615,13 +5642,14 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
 </script>
 <script src="btt2-drawings.js?v=7"></script>
 <script src="btt2-positions.js?v=10"></script>
-<script src="btt2-workspace.js?v=14"></script>
+<script src="btt2-workspace.js?v=15"></script>
 <script src="btt2-phone.js?v=8"></script>
-<script src="btt2-challenge.js?v=7"></script>
-<script src="btt2-split.js?v=5"></script>
+<script src="btt2-challenge.js?v=8"></script>
+<script src="btt2-split.js?v=6"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}
+  try { OfflineData.syncFlagToSw(); } catch (_) {}
   Theme.apply(Theme.current, false);
   initChart();
   document.getElementById("btnRefreshData")?.addEventListener("click", refreshDataFromDisk);
@@ -5763,6 +5791,7 @@ if ("serviceWorker" in navigator) {
       _swReg = reg;
       reg.update().catch(() => {});
     }).catch(() => {});
+    navigator.serviceWorker.ready?.then(() => { try { OfflineData.syncFlagToSw(); } catch (_) {} }).catch(() => {});
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {

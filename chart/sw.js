@@ -1,4 +1,4 @@
-const APP_CACHE = "hak-btt2-app-v36";
+const APP_CACHE = "hak-btt2-app-v37";
 const DATA_CACHE = "hak-btt2-data-v12";
 const FLAGS_CACHE = "hak-btt2-flags-v1";
 const OFFLINE_FLAG_URL = new URL("./__btt2_offline_mode__", self.location.href).href;
@@ -31,7 +31,7 @@ const APP_SHELL = [
   "./btt2-positions.js?v=10",
   "./btt2-instruments.js?v=3",
   "./btt2-challenge.js?v=9",
-  "./btt2-split.js?v=7",
+  "./btt2-split.js?v=8",
   "./btt2-workspace.js?v=16",
   "./confirmed-ranges.js",
   "./haks-ui.js",

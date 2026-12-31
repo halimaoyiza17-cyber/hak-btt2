@@ -1216,7 +1216,7 @@ function restoreReplayForSymbol(symbol, section) {
 const Session = {
   KEY: window.BTT2_IS_SUBPANE ? ("btt2_pane_session_v1_" + window.BTT2_PANE_ID) : "btt2_session_v1",
   save() {
-    if (app._restoringSession) return;
+    if (app._restoringSession || app._offlineClearedWaiting) return;
     try {
       persistReplayForSymbol(app.symbol, app.wlSection);
       BtWeekLock.save();
@@ -2976,23 +2976,96 @@ const OfflineData = {
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
     return s;
   },
-  setOfflineMode(on) {
+  setOfflineMode(on, opts) {
+    try {
+      if (!app._offlineClearedWaiting) {
+        Observations?.capture?.();
+        Store?.save?.();
+        persistReplayForSymbol(app.symbol, app.wlSection);
+        Session?.save?.();
+      }
+    } catch (_) {}
+    const prevWait = this._waitingReconnectRestore;
+    const snapReplayActive = prevWait ? !!prevWait.replayActive : !!app.replay.active;
+    const snapClock = prevWait ? prevWait.clockTime : (app.replay.pinnedClock ?? app.replay.clockTime ?? null);
+    const snapLocation = prevWait ? prevWait.location : captureChartLocation(true);
+    const targetSymbol = prevWait?.symbol || app.symbol;
+    const targetTf = prevWait?.tfKey || app.tf?.key;
+    const targetSection = prevWait?.section || app.wlSection;
+
     const s = this.save({ activeOfflineMode: !!on, userSetOfflineMode: true });
     this.syncFlagToSw(!!on && Number(s.count) > 0);
     if (isRemoteChartEnv()) {
+      app.dataGeneration = (app.dataGeneration || 0) + 1;
       app.cache = {};
       app.cacheFull = {};
+      app.inflight = {};
       if (!on && navigator.onLine === false) {
+        this._waitingReconnectRestore = {
+          symbol: targetSymbol,
+          tfKey: targetTf,
+          section: targetSection,
+          replayActive: snapReplayActive,
+          clockTime: snapClock,
+          location: snapLocation,
+        };
+        app._offlineClearedWaiting = true;
         setPrimaryData([]);
         setDevelopingBar(null);
         document.getElementById("replayStatus").textContent = "Offline mode OFF — connect internet or turn ON Activate Local Offline Mode";
         showHint("Local Offline Mode turned OFF");
-      } else if (app.symbol && app.tf?.key && typeof setSymbolTf === "function") {
-        setSymbolTf(app.symbol, app.tf.key, { section: app.wlSection, clockMode: "isolated" }).catch(() => {});
+      } else if (targetSymbol && targetTf && typeof setSymbolTf === "function") {
+        this._waitingReconnectRestore = null;
+        app._offlineClearedWaiting = false;
+        const needFull = !!(snapReplayActive || snapClock != null || snapLocation != null || /^obs:/.test(String(targetSection || "")));
+        const reloadCurrent = () => setSymbolTf(targetSymbol, targetTf, {
+          section: targetSection,
+          clockMode: "isolated",
+          preserveView: true,
+          full: needFull,
+          savedLocation: snapLocation,
+          snapReplayActive,
+          snapClock,
+        });
+        if (typeof discoverDataFiles === "function") {
+          Promise.resolve(discoverDataFiles()).catch(() => {}).finally(() => { reloadCurrent().catch(() => {}); });
+        } else {
+          reloadCurrent().catch(() => {});
+        }
+      }
+      if (!opts?.fromParent && !window.BTT2_IS_SUBPANE && typeof window.BTT2Split?.getSubpaneApps === "function") {
+        for (const sub of window.BTT2Split.getSubpaneApps()) {
+          try { sub.win?.BTT2SplitSelf?.exec?.("syncOfflineMode", { on: !!on }); } catch (_) {}
+        }
       }
     }
     try { window.dispatchEvent(new CustomEvent("btt2-offline-change", { detail: s })); } catch (_) {}
     return s;
+  },
+  restoreIfWaiting() {
+    if (!app._offlineClearedWaiting || !this._waitingReconnectRestore) return false;
+    if (navigator.onLine === false && !this.isOfflineActive()) return false;
+    const w = this._waitingReconnectRestore;
+    this._waitingReconnectRestore = null;
+    app._offlineClearedWaiting = false;
+    if (w.symbol && w.tfKey && typeof setSymbolTf === "function") {
+      const run = () => setSymbolTf(w.symbol, w.tfKey, {
+        section: w.section,
+        clockMode: "isolated",
+        preserveView: true,
+        full: true,
+        savedLocation: w.location,
+        snapReplayActive: w.replayActive,
+        snapClock: w.clockTime,
+      });
+      if (typeof discoverDataFiles === "function") {
+        Promise.resolve(discoverDataFiles()).catch(() => {}).finally(() => { run().catch(() => {}); });
+      } else {
+        run().catch(() => {});
+      }
+      return true;
+    }
+    return false;
   },
   syncFlagToSw(overrideOn) {
     const on = typeof overrideOn === "boolean" ? overrideOn : this.isOfflineActive();
@@ -3202,7 +3275,7 @@ const OfflineData = {
         try {
           app.cache = {}; app.cacheFull = {}; app.inflight = {};
           if (typeof setSymbolTf === "function" && app.symbol && app.tf?.key) {
-            await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated" });
+            await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated", preserveView: true, full: true });
           }
         } catch (_) {}
       }
@@ -3412,12 +3485,24 @@ async function loadCsv(symbol, tfKey, opts) {
                   if (fullRows.length > rows.length) {
                     app.cache[key] = fullRows;
                     app.cacheFull[key] = true;
-                    if (app.symbol === symbol && app.tf?.key === tfKey && !app.replay.active) {
-                      const loc = captureChartLocation();
-                      app.fullData = fullRows;
-                      applyLiveChartData();
-                      restoreChartLocation(loc);
-                      Renderer.render();
+                    if (app.symbol === symbol && app.tf?.key === tfKey) {
+                      if (!app.replay.active) {
+                        const loc = captureChartLocation();
+                        app.fullData = fullRows;
+                        applyLiveChartData();
+                        restoreChartLocation(loc);
+                        Renderer.render();
+                      } else if (app.replay.pinnedClock != null && fullRows[0].time <= app.replay.pinnedClock && app.replay.pinnedClock <= maxReplayClockEnd()) {
+                        const loc = captureChartLocation(true);
+                        app.fullData = fullRows;
+                        app.replay.clockTime = app.replay.pinnedClock;
+                        app.replay.pinnedClock = null;
+                        syncReplayBarIndexFromClock();
+                        syncReplayFineIndexFromClock();
+                        renderReplayFrame({ forceMedium: false });
+                        restoreChartLocation(loc);
+                        Renderer.render();
+                      }
                     }
                   }
                 })
@@ -3696,7 +3781,7 @@ async function performSymbolTf(symbol, tfKey, opts) {
   const tfChanged = tfKey !== prevTf?.key;
   const sectionChanged = newNs !== prevNs;
   const contextChanged = symbolChanged || sectionChanged;
-  const savedLocation = !contextChanged && tfChanged ? captureChartLocation(true) : null;
+  const savedLocation = opts?.savedLocation || (!contextChanged && (tfChanged || opts?.preserveView) ? captureChartLocation(true) : null);
   if (contextChanged) pendingChartLocation = null;
 
   // Save working replay into the SECTION we are leaving
@@ -3708,10 +3793,10 @@ async function performSymbolTf(symbol, tfKey, opts) {
     && app.replay.active && app.replay.clockTime != null)
     ? app.replay.clockTime
     : null;
-  // Same pair + same section + TF change: keep clock from this section's map
+  // Same pair + same section + TF change (or offline/online mode reload): keep clock
   const mapForPrev = (app.replayBySection[prevNs] || {})[prevSymbol];
-  const preservedClock = (!contextChanged && (app.replay.active || mapForPrev?.active))
-    ? (app.replay.pinnedClock ?? app.replay.clockTime ?? mapForPrev?.clockTime)
+  const preservedClock = (!contextChanged && (app.replay.active || mapForPrev?.active || opts?.snapReplayActive))
+    ? (opts?.snapClock ?? app.replay.pinnedClock ?? app.replay.clockTime ?? mapForPrev?.clockTime)
     : null;
 
   const nextTf = TIMEFRAMES.find(t => t.key === tfKey) || TIMEFRAMES[0];
@@ -3722,9 +3807,10 @@ async function performSymbolTf(symbol, tfKey, opts) {
   document.getElementById("btnToggleList")?.classList.remove("on");
   document.getElementById("btnToggleTools")?.classList.remove("on");
 
+  const needFullData = !!(opts?.full || app.replay.active || preservedClock != null || opts?.snapReplayActive || /^obs:/.test(String(newSection || "")));
   let nextFullData;
   try {
-    nextFullData = await loadCsv(symbol, tfKey);
+    nextFullData = await loadCsv(symbol, tfKey, needFullData ? { full: true } : undefined);
   } catch (err) {
     if (requestId !== app.loadSeq) return;
     LOG("setSymbolTf failed", err.message);
@@ -3872,7 +3958,7 @@ async function performSymbolTf(symbol, tfKey, opts) {
         centerOnBar(Math.max(0, app.renderedBars.length - 1), 100);
       }
     }
-  } else if (app.replay.active || preservedClock != null) {
+  } else if (app.replay.active || preservedClock != null || opts?.snapReplayActive) {
     // Same pair, TF change while replaying: keep the true clock
     if (preservedClock != null) app.replay.clockTime = preservedClock;
     app.replay.active = true;
@@ -5583,7 +5669,7 @@ async function refreshDataFromDisk() {
     app.inflight = {};
     for (const k of Object.keys(availableFiles)) delete availableFiles[k];
     await discoverDataFiles();
-    await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated" });
+    await setSymbolTf(app.symbol, app.tf.key, { clockMode: "isolated", preserveView: true, full: true });
     if (typeof checkDesktopChartUpdate === "function") await checkDesktopChartUpdate(true);
     LOG("refreshDataFromDisk: done");
   } catch (e) {
@@ -5646,7 +5732,7 @@ try { Object.defineProperty(window, "app", { value: app, configurable: true, wri
 <script src="btt2-workspace.js?v=16"></script>
 <script src="btt2-phone.js?v=8"></script>
 <script src="btt2-challenge.js?v=9"></script>
-<script src="btt2-split.js?v=7"></script>
+<script src="btt2-split.js?v=8"></script>
 <script>
 (async function boot() {
   try { await OfflineData.seedFromBundled(); } catch (_) {}
@@ -5812,10 +5898,12 @@ window.addEventListener("load", () => {
   }
 });
 window.addEventListener("online", () => {
+  try { OfflineData?.restoreIfWaiting?.(); } catch (_) {}
   setTimeout(() => OfflineData?.autoSyncInBackground?.(), 1500);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    try { OfflineData?.restoreIfWaiting?.(); } catch (_) {}
     checkDesktopChartUpdate(false);
     OfflineData?.autoSyncInBackground?.();
   }

@@ -44,7 +44,7 @@ const Observations = {
     if(typeof app==='undefined'||!app.replay?.active||!Number.isFinite(app.replay.clockTime))return null;
     return {active:true,clockTime:app.replay.clockTime,speedMs:app.replay.speedMs||400,visibleBars:app.replay.visibleBars||100};
   },
-  capture(){if(this.busy||app.switching||app._restoringSession)return;const o=this.current();if(!o)return;Object.assign(o,this.view(),{replay:this.snapReplay()});this.save();Session.save();},
+  capture(){if(this.busy||app.switching||app._restoringSession||app._offlineClearedWaiting)return;const o=this.current();if(!o)return;Object.assign(o,this.view(),{replay:this.snapReplay()});this.save();Session.save();},
   boxTitle(boxNum){return boxNum===1?'Observations':`Observations ${boxNum}`;},
   saveToBox(points, boxNum){
     const targetBox = Math.max(1, Number(boxNum)||1);

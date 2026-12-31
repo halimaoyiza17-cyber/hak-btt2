@@ -292,6 +292,13 @@
             root.Renderer?.render?.();
           }
         }
+        else if (cmd === 'syncOfflineMode') {
+          try {
+            if (root.OfflineData && typeof root.OfflineData.setOfflineMode === 'function') {
+              root.OfflineData.setOfflineMode(!!arg?.on, { fromParent: true });
+            }
+          } catch (_) {}
+        }
         setTimeout(emitStateToParent, 60);
       },
       getReplayBounds() {
@@ -384,17 +391,22 @@
       #chartStage.layout-5 > .split-cell:nth-of-type(n+2){grid-column:span 2}
 
       #chartStage.is-resizing iframe{pointer-events:none!important}
-      .split-resizer{position:absolute;z-index:40;touch-action:none;user-select:none;background:transparent;transition:background .12s}
+      .split-resizer{position:absolute;z-index:41;touch-action:none;user-select:none;background:rgba(41,98,255,0.14);transition:background .12s}
       .split-resizer:hover,.split-resizer.dragging{background:rgba(41,98,255,0.48)}
-      .split-resizer.col{top:0;bottom:0;width:10px;margin-left:-5px;cursor:col-resize}
-      .split-resizer.row{left:0;right:0;height:10px;margin-top:-5px;cursor:row-resize}
-      .split-resizer::after{content:'';position:absolute;inset:0;margin:auto;border-radius:3px;background:rgba(255,255,255,0.22);opacity:0;transition:opacity .12s}
-      .split-resizer.col::after{width:2px;height:36px}
-      .split-resizer.row::after{height:2px;width:36px}
-      .split-resizer:hover::after,.split-resizer.dragging::after{opacity:1;background:#2962ff}
+      .split-resizer.col{top:0;bottom:0;width:10px;margin-left:-5px;cursor:col-resize;z-index:42}
+      .split-resizer.row{left:0;right:0;height:10px;margin-top:-5px;cursor:row-resize;z-index:41}
+      .split-resizer::after{content:'';position:absolute;inset:0;margin:auto;border-radius:3px;background:rgba(41,98,255,0.72);opacity:.78;transition:opacity .12s,transform .12s}
+      .split-resizer.col::after{width:3px;height:40px}
+      .split-resizer.row::after{height:3px;width:40px}
+      .split-resizer:hover::after,.split-resizer.dragging::after{opacity:1;background:#2962ff;transform:scale(1.15)}
       #chartStage:not(.split-on) .split-resizer{display:none!important}
+      @media(pointer:coarse),(max-width:900px){
+        .split-resizer.col{width:22px;margin-left:-11px}
+        .split-resizer.row{height:22px;margin-top:-11px}
+      }
 
       #chartStage #chartArea{order:0!important;position:relative!important;width:100%!important;height:100%!important;min-width:0;min-height:0}
+      #chartStage.split-on #chartArea{overflow:hidden!important}
       .split-cell{position:relative;width:100%;height:100%;min-width:0;min-height:0;background:var(--bg);overflow:hidden}
       .split-cell iframe{width:100%;height:100%;border:0;display:block;background:var(--bg)}
       .split-cell .split-close{position:absolute;top:7px;right:74px;z-index:25;width:24px;height:24px;border-radius:5px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);cursor:pointer;font:700 14px/1 sans-serif;opacity:.75;display:grid;place-items:center}
@@ -429,9 +441,7 @@
       stageEl.classList.add(`layout-${cnt}`);
     }
 
-    applyGridSizes();
-
-    // Mount / trim subpane cells (2..cnt)
+    // Mount / trim subpane cells (2..cnt) BEFORE sizing grid tracks so all panes receive explicit placement
     for (let id = 2; id <= cnt; id++) {
       if (!subCells.has(id)) {
         const cell = document.createElement('div');
@@ -461,6 +471,7 @@
       }
     }
 
+    applyGridSizes();
     updateFocusClasses();
     updateTopSplitControls();
     renderResizers();
@@ -474,11 +485,21 @@
     return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 0.5;
   }
 
+  function ensureRatios() {
+    if (!state.ratios || typeof state.ratios !== 'object') {
+      state.ratios = { ...DEFAULT_RATIOS };
+    } else {
+      for (const k of Object.keys(DEFAULT_RATIOS)) {
+        if (!Number.isFinite(Number(state.ratios[k]))) state.ratios[k] = DEFAULT_RATIOS[k];
+      }
+    }
+    return state.ratios;
+  }
+
   function applyGridSizes() {
     if (!stageEl) return;
     const cnt = effectiveCount();
-    const r = { ...DEFAULT_RATIOS, ...(state.ratios || {}) };
-    state.ratios = r;
+    const r = ensureRatios();
     if (cnt <= 1) {
       stageEl.style.gridTemplateColumns = '';
       stageEl.style.gridTemplateRows = '';
@@ -490,17 +511,18 @@
       }
       return;
     }
-    const fmt = (frac) => `${(frac * 100).toFixed(3)}%`;
+    // Use minmax(0, Xfr) so CSS Grid subtracts the 2px gap before splitting and never lets intrinsic content block shrink
+    const trk = (frac) => `minmax(0, ${Math.max(0.02, Number(frac) || 0.02).toFixed(4)}fr)`;
     if (cnt === 2) {
       const vert = isPhone() ? isPortraitPhone() : !!state.desktopVertical2;
       if (vert) {
         const a = clampRatio(r.row2);
-        stageEl.style.gridTemplateColumns = '100%';
-        stageEl.style.gridTemplateRows = `${fmt(a)} ${fmt(1 - a)}`;
+        stageEl.style.gridTemplateColumns = 'minmax(0, 1fr)';
+        stageEl.style.gridTemplateRows = `${trk(a)} ${trk(1 - a)}`;
       } else {
         const a = clampRatio(r.col2);
-        stageEl.style.gridTemplateColumns = `${fmt(a)} ${fmt(1 - a)}`;
-        stageEl.style.gridTemplateRows = '100%';
+        stageEl.style.gridTemplateColumns = `${trk(a)} ${trk(1 - a)}`;
+        stageEl.style.gridTemplateRows = 'minmax(0, 1fr)';
       }
       for (const el of stageEl.children) {
         if (el.id === 'chartArea' || el.classList.contains('split-cell')) {
@@ -510,18 +532,18 @@
       }
     } else if (cnt === 3) {
       const c = clampRatio(r.col3), row = clampRatio(r.row3);
-      stageEl.style.gridTemplateColumns = `${fmt(c)} ${fmt(1 - c)}`;
-      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
+      stageEl.style.gridTemplateColumns = `${trk(c)} ${trk(1 - c)}`;
+      stageEl.style.gridTemplateRows = `${trk(row)} ${trk(1 - row)}`;
       const a1 = document.getElementById('chartArea');
       if (a1) { a1.style.gridColumn = '1'; a1.style.gridRow = '1 / span 2'; }
-      for (const [, entry] of subCells) {
-        entry.cell.style.gridColumn = '';
-        entry.cell.style.gridRow = '';
+      for (const [id, entry] of subCells) {
+        entry.cell.style.gridColumn = '2';
+        entry.cell.style.gridRow = id === 2 ? '1' : '2';
       }
     } else if (cnt === 4) {
       const c = clampRatio(r.col4), row = clampRatio(r.row4);
-      stageEl.style.gridTemplateColumns = `${fmt(c)} ${fmt(1 - c)}`;
-      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
+      stageEl.style.gridTemplateColumns = `${trk(c)} ${trk(1 - c)}`;
+      stageEl.style.gridTemplateRows = `${trk(row)} ${trk(1 - row)}`;
       for (const el of stageEl.children) {
         if (el.id === 'chartArea' || el.classList.contains('split-cell')) {
           el.style.gridColumn = '';
@@ -533,21 +555,30 @@
       const top = clampRatio(r.top5);
       const b1 = clampRatio(r.bot5a, 0.15, 0.70);
       const b2 = clampRatio(r.bot5b, 0.15, Math.max(0.15, 0.85 - b1));
-      const b3 = Math.max(0.15, 1 - b1 - b2);
-      stageEl.style.gridTemplateColumns = `${fmt(b1)} ${fmt(Math.max(0.02, top - b1))} ${fmt(Math.max(0.02, b1 + b2 - top))} ${fmt(b3)}`;
-      stageEl.style.gridTemplateRows = `${fmt(row)} ${fmt(1 - row)}`;
-      // Keep simple 6-col fallback unless user adjusts col ratios; explicit placement ensures exact boundaries:
-      const cuts = [...new Set([0, top, b1, b1 + b2, 1].map(x => Number(x.toFixed(4))))].sort((x, y) => x - y);
+      const pts = [0, top, b1, b1 + b2, 1].map(x => Number(x.toFixed(4))).sort((x, y) => x - y);
+      const cuts = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i] - cuts[cuts.length - 1] >= 0.005) cuts.push(pts[i]);
+      }
+      if (cuts[cuts.length - 1] < 0.995) cuts[cuts.length - 1] = 1;
       const spans = [];
       for (let i = 0; i < cuts.length - 1; i++) {
-        spans.push(Math.max(0.04, cuts[i + 1] - cuts[i]));
+        spans.push(Math.max(0.02, cuts[i + 1] - cuts[i]));
       }
-      stageEl.style.gridTemplateColumns = spans.map(fmt).join(' ');
-      const colOf = (val) => Math.max(1, cuts.findIndex(v => Math.abs(v - Number(val.toFixed(4))) < 0.002) + 1);
+      stageEl.style.gridTemplateColumns = spans.map(trk).join(' ');
+      stageEl.style.gridTemplateRows = `${trk(row)} ${trk(1 - row)}`;
+      const colOf = (val) => {
+        let bestIdx = 0, bestDist = Infinity;
+        for (let i = 0; i < cuts.length; i++) {
+          const d = Math.abs(cuts[i] - val);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        return bestIdx + 1;
+      };
       const endCol = cuts.length;
-      const midTop = colOf(top);
-      const cB1End = colOf(b1);
-      const cB2End = colOf(b1 + b2);
+      const midTop = Math.max(2, Math.min(endCol - 1, colOf(top)));
+      const cB1End = Math.max(2, Math.min(endCol - 2, colOf(b1)));
+      const cB2End = Math.max(cB1End + 1, Math.min(endCol - 1, colOf(b1 + b2)));
       const a1 = document.getElementById('chartArea');
       if (a1) { a1.style.gridColumn = `1 / ${midTop}`; a1.style.gridRow = '1'; }
       const p2 = subCells.get(2)?.cell; if (p2) { p2.style.gridColumn = `${midTop} / ${endCol}`; p2.style.gridRow = '1'; }
@@ -557,19 +588,27 @@
     }
   }
 
-  function resizeAllCharts() {
-    requestAnimationFrame(() => {
-      try {
-        const a = document.getElementById('chartArea');
-        if (a && (root.BTT2_APP || root.app)?.chart) {
-          (root.BTT2_APP || root.app).chart.resize(a.clientWidth, a.clientHeight);
-          root.Renderer?.resize?.();
-          root.Renderer?.render?.();
-        }
-        for (const [, entry] of subCells) {
-          entry.iframe.contentWindow?.BTT2SplitSelf?.exec?.('resize');
-        }
-      } catch (_) {}
+  let _resizeRafId = 0;
+  function syncChartsImmediate() {
+    try {
+      const a = document.getElementById('chartArea');
+      if (a && (root.BTT2_APP || root.app)?.chart) {
+        (root.BTT2_APP || root.app).chart.resize(a.clientWidth, a.clientHeight);
+        root.Renderer?.resize?.();
+        root.Renderer?.render?.();
+      }
+      for (const [, entry] of subCells) {
+        entry.iframe.contentWindow?.BTT2SplitSelf?.exec?.('resize');
+      }
+    } catch (_) {}
+  }
+
+  function resizeAllCharts(immediate = false) {
+    if (immediate) syncChartsImmediate();
+    if (_resizeRafId) cancelAnimationFrame(_resizeRafId);
+    _resizeRafId = requestAnimationFrame(() => {
+      _resizeRafId = 0;
+      syncChartsImmediate();
     });
   }
 
@@ -578,7 +617,7 @@
     stageEl.querySelectorAll('.split-resizer').forEach(el => el.remove());
     const cnt = effectiveCount();
     if (cnt <= 1) return;
-    const r = state.ratios || DEFAULT_RATIOS;
+    const r = ensureRatios();
 
     const addHandle = (axis, posStyle, onMove, onReset) => {
       const h = document.createElement('div');
@@ -591,14 +630,14 @@
         h.classList.add('dragging');
         stageEl.classList.add('is-resizing');
         try { h.setPointerCapture(e.pointerId); } catch (_) {}
-        const rect = stageEl.getBoundingClientRect();
         const move = (ev) => {
+          const rect = stageEl.getBoundingClientRect();
           const fx = rect.width > 0 ? (ev.clientX - rect.left) / rect.width : 0.5;
           const fy = rect.height > 0 ? (ev.clientY - rect.top) / rect.height : 0.5;
           onMove(fx, fy);
           applyGridSizes();
           positionResizers();
-          resizeAllCharts();
+          resizeAllCharts(true);
         };
         const up = () => {
           h.classList.remove('dragging');
@@ -607,7 +646,7 @@
           window.removeEventListener('pointerup', up);
           window.removeEventListener('pointercancel', up);
           savePrefs();
-          resizeAllCharts();
+          resizeAllCharts(true);
         };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
@@ -619,7 +658,7 @@
         savePrefs();
         applyGridSizes();
         renderResizers();
-        resizeAllCharts();
+        resizeAllCharts(true);
       };
       stageEl.appendChild(h);
       return h;
@@ -635,7 +674,7 @@
       }
     } else if (cnt === 3) {
       handles.push({ el: addHandle('col', { left: `${r.col3 * 100}%` }, (fx) => { r.col3 = clampRatio(fx); }, () => { r.col3 = 0.5; }), sync: (el) => { el.style.left = `${r.col3 * 100}%`; } });
-      handles.push({ el: addHandle('row', { top: `${r.row3 * 100}%`, left: `${r.col3 * 100}%`, right: '0' }, (_, fy) => { r.row3 = clampRatio(fy); }, () => { r.row3 = 0.5; }), sync: (el) => { el.style.top = `${r.row3 * 100}%`; el.style.left = `${r.col3 * 100}%`; } });
+      handles.push({ el: addHandle('row', { top: `${r.row3 * 100}%`, left: `calc(${r.col3 * 100}% + 6px)`, right: '0' }, (_, fy) => { r.row3 = clampRatio(fy); }, () => { r.row3 = 0.5; }), sync: (el) => { el.style.top = `${r.row3 * 100}%`; el.style.left = `calc(${r.col3 * 100}% + 6px)`; } });
     } else if (cnt === 4) {
       handles.push({ el: addHandle('col', { left: `${r.col4 * 100}%` }, (fx) => { r.col4 = clampRatio(fx); }, () => { r.col4 = 0.5; }), sync: (el) => { el.style.left = `${r.col4 * 100}%`; } });
       handles.push({ el: addHandle('row', { top: `${r.row4 * 100}%` }, (_, fy) => { r.row4 = clampRatio(fy); }, () => { r.row4 = 0.5; }), sync: (el) => { el.style.top = `${r.row4 * 100}%`; } });
